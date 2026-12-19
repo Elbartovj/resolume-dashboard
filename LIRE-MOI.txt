@@ -1,0 +1,115 @@
+﻿DASHBOARD  /  Contrôleur Windows x64 pour Resolume Arena
+
+Lance Dashboard.exe. Le contrôleur lit la composition et le deck actifs
+à travers le serveur web local d’Arena. Tu n’as aucun fichier de composition
+à charger dans Dashboard. Le logiciel peut démarrer avant Arena.
+Dans Arena, active le serveur web dans les préférences. Dashboard détecte
+le port dans les préférences enregistrées, avec 8080 par défaut.
+Clique sur Auto pour saisir un port différent. 0 rétablit la détection.
+Le contrôleur utilise uniquement 127.0.0.1. Testé avec Arena 7.29.
+
+La composition apparaît en premier. Lors d’un changement de composition,
+la liste est reconstruite et le dashboard de composition reprend la priorité.
+Seuls les éléments exposés par Arena sont contrôlables. Une composition
+fermée ou un deck non actif ne peut pas être piloté depuis ce programme.
+
+MIDI LEARN
+• Clique sur MIDI ou Ctrl + L. Choisis une entrée dans Entrée MIDI.
+  Si elle manque, branche ton contrôleur puis clique sur Actualiser.
+  Si le port est occupé, vérifie si un autre logiciel utilise cette entrée.
+• Clique sur un Link puis bouge un potentiomètre ou appuie sur un pad.
+  La pastille affiche le message et le canal (CC 16 · 1 = CC 16, canal 1).
+  Les commandes MIDI sont suspendues pendant cet apprentissage.
+• Manuel permet de saisir le message, le canal et le numéro et de choisir
+  une inversion pour les CC et le pitch bend. Clic droit sur le Link pour
+  supprimer son affectation. Terminer ou Échap réactive le pilotage.
+• CC absolus 0–127, pitch bend 14 bits, notes en bascule 0 / 100 % à
+  chaque pression. Les encodeurs relatifs ne sont pas interprétés.
+  Les valeurs absolues suivent le contrôleur dès le premier mouvement.
+• Tu peux affecter un même contrôle à plusieurs Links. Les groupes actifs
+  transmettent la même valeur au même numéro de Link. Les panneaux fermés
+  sont ignorés. Replier un panneau conserve son contrôle MIDI.
+• Une entrée active à la fois, mémorisée par nom. Pour la libérer,
+  choisis Désactiver l’entrée. Les affectations sont enregistrées par
+  composition. Ctrl + S inclut celles des panneaux ouverts dans le preset.
+  Charger un preset MIDI restaure ses affectations pour la session.
+  Les anciens presets sans section MIDI conservent les affectations en cours.
+
+ZOOM ET TAILLE
+• Ctrl + molette zoome de 10 % à 300 % autour du pointeur.
+  Les boutons − et + utilisent le centre de la vue. Clique sur le pourcentage
+  ou utilise Ctrl + 0 pour revenir à 100 % à l’origine du plan de travail.
+• Tout cadrer ou Ctrl + 1 recentre les panneaux à leur échelle commune.
+  Maintiens la molette et glisse pour déplacer la vue. Espace + glisser
+  fonctionne aussi quand le plan de travail a le focus.
+• Ctrl + Maj + molette sur un panneau modifie sa taille ou celle de la
+  sélection. Le cadrage général ne change pas.
+• Tire un des quatre bords ou un coin pour redimensionner. Le bord opposé
+  reste fixe. Un double-clic sur le titre ouvre la saisie des dimensions.
+  Disposition > Taille de la sélection applique les mêmes dimensions à
+  plusieurs panneaux. Limites à 100 % : 220 × 100 à 4 096 × 4 096 pixels.
+• Alt suspend temporairement l’aimant pendant un geste.
+• Les presets enregistrent aussi le zoom et la position de la vue.
+
+SÉLECTION ET GLISSER-DÉPOSER
+• Clique sur un nom pour ouvrir un panneau ou le remettre au premier plan.
+  Les clics dans la liste ne déclenchent pas les clips. Les numéros des clips
+  correspondent aux colonnes du deck. Les cases vides sont omises.
+• Glisse un ou plusieurs noms sur la zone de travail. Utilise Ctrl + clic
+  pour sélectionner plusieurs lignes ou Maj + clic pour une plage.
+  Relâche la touche, puis glisse la sélection depuis une ligne sélectionnée.
+  Le trait vert à gauche indique les panneaux ouverts.
+• La flèche replie une branche. Ctrl + F lance une recherche.
+  Suivre Arena ouvre aussi les panneaux sélectionnés dans Resolume.
+• Sur le fond vide, clique et glisse pour tracer un rectangle de sélection.
+  Ctrl + clic ajoute ou retire un panneau. Ctrl + A sélectionne tout.
+  Échap désélectionne. Clique dans le vide avant de choisir un seul panneau.
+
+PANNEAUX
+• Glisse un titre pour déplacer un panneau ou la sélection, et le coin
+  inférieur droit pour changer la taille du panneau. Les huit boutons
+  passent sur une ou deux rangées selon les dimensions disponibles.
+• Le bouton aimant ou Ctrl + M bascule entre placement libre et alignement
+  sur la grille et les bords voisins. Disposition propose deux mosaïques.
+• La pastille du titre ouvre une palette et un sélecteur de couleur libre.
+  Seuls les bandeaux des panneaux sélectionnés sont colorés.
+• La flèche réduit un panneau. La croix et Suppr ferment la sélection,
+  y compris la composition si elle est sélectionnée. Rien ne sera supprimé
+  dans Arena. Rouvre un panneau depuis la liste. La molette fait défiler.
+• Glisse un potentiomètre vers le haut ou la droite pour augmenter la
+  valeur. Maj affine le geste. Clic droit glissé ou Disposition > Réordonner
+  les boutons déplace un bouton sans modifier son numéro de Link.
+
+GROUPES DE CONTRÔLE
+• Sélectionne plusieurs panneaux et appuie sur G ou clique sur le bouton G
+  pour les grouper immédiatement. Ctrl + G permet de choisir le nom.
+  Les membres portent son nom dans leur bandeau. Un panneau peut faire
+  partie d’un seul groupe de contrôle à la fois.
+• Un geste sur Link 1 envoie la même valeur à Link 1 des autres panneaux
+  ouverts du groupe, même si leurs noms ou leur ordre diffèrent.
+  La même règle vaut pour les huit Links. Un panneau replié reste actif.
+  Les changements reçus depuis Arena ne sont pas retransmis au groupe.
+• Le menu Groupes permet de suspendre le lien, réactiver, sélectionner
+  les membres, ajouter des panneaux, les dissocier ou dissoudre le groupe.
+  Les affectations des effets à chaque Link se font toujours dans Arena.
+
+PRESETS
+• Ctrl + S ou Enregistrer mémorise les panneaux ouverts, positions, tailles,
+  bandeaux, groupes, état des liens, aimant, boutons et valeurs.
+  Les anciens presets restent lisibles avec des positions automatiques.
+• Presets > nom > Charger la disposition laisse le live intact.
+  Charger avec les valeurs applique aussi les valeurs après confirmation.
+• La bibliothèque classe les presets par nom de composition. Les éléments
+  sont retrouvés par identifiant et les boutons par numéro de Link.
+  Les éléments absents du deck sont ignorés. Reviens au deck d’origine
+  pour rappeler le preset complet. Le rappel ne change pas de deck.
+• Presets > Ouvrir le dossier des presets permet de copier presets.json.
+  Dossier local : %LOCALAPPDATA%\ArenaDashboard
+  Ferme Dashboard avant de remplacer ce fichier sur un autre PC.
+
+L’exécutable inclut l’icône et fonctionne avec .NET Framework 4.8 sur
+Windows x64. Il est compilé localement et non signé.
+
+
+
+

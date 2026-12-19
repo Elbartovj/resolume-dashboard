@@ -1,0 +1,16 @@
+build/
+Fluide/
+.vs/
+*.exe
+*.obj
+*.pdb
+*.dll
+*.zip
+*.bak
+*.json
+*.tmp
+test*.txt
+ui-test.txt
+result.txt
+Vue.png
+Midi.png
