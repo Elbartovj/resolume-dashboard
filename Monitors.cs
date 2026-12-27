@@ -1234,10 +1234,35 @@ static class ArenaFrame {
   }catch{return IntPtr.Zero;}
   return local.Count==1?local[0]:IntPtr.Zero;
  }
+ [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr h);
  static bool MoveEditor(IntPtr h,Rectangle bounds){
   Box pos;
   if(!GetWindowRect(h,out pos))return false;
-  return pos.Rect==bounds||SetWindowPos(h,IntPtr.Zero,bounds.X,bounds.Y,bounds.Width,bounds.Height,0x314);
+  if(pos.Rect==bounds)return true;
+  if(pos.Rect.Size!=bounds.Size){
+   // Resize from inside the monitor: Windows rescales the coordinates of a
+   // system-aware window that crosses to a monitor with another DPI.
+   // Arena may still refuse a size, such as one below its minimum.
+   var area=Monitor(h);
+   if(!area.IsEmpty&&!area.Contains(pos.Rect.Location)&&!SlideEditor(h,area.Location))return false;
+   if(!SetWindowPos(h,IntPtr.Zero,0,0,bounds.Width,bounds.Height,0x316)||!GetWindowRect(h,out pos)||pos.Rect.Size!=bounds.Size)return false;
+  }
+  return SlideEditor(h,bounds.Location);
+ }
+ // JUCE keeps its caption on screen in WM_WINDOWPOSCHANGING. Skip that message
+ // (SWP_NOSENDCHANGING) to slide the hidden caption past the edge.
+ static bool SlideEditor(IntPtr h,Point to){
+  if(SlideOnce(h,to,to))return true;
+  double scale=GetDpiForWindow(h)/96.0;
+  if(scale<=0||scale==1)return false;
+  int x=(int)Math.Round(to.X/scale),y=(int)Math.Round(to.Y/scale);
+  foreach(int dy in new[]{0,-1,1})foreach(int dx in new[]{0,-1,1})
+   if(SlideOnce(h,new Point(x+dx,y+dy),to))return true;
+  return false;
+ }
+ static bool SlideOnce(IntPtr h,Point ask,Point to){
+  Box pos;
+  return SetWindowPos(h,IntPtr.Zero,ask.X,ask.Y,0,0,0x715)&&GetWindowRect(h,out pos)&&pos.l==to.X&&pos.t==to.Y;
  }
  [DllImport("user32.dll")]static extern bool ClientToScreen(IntPtr h,ref Point p);
  static bool Geometry(IntPtr h,out Rectangle frame,out Rectangle content){
