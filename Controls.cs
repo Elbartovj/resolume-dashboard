@@ -60,7 +60,7 @@ class Browser:Control{
    string q=app.Query.Trim();
    foreach(var b in app.Scene.List){
     if(q.Length>0){
-     if((b.Caption+" "+b.Name).IndexOf(q,StringComparison.CurrentCultureIgnoreCase)<0)continue;
+     if((b.Caption+" "+b.Name+" "+app.PanelName(b.Key,"")).IndexOf(q,StringComparison.CurrentCultureIgnoreCase)<0)continue;
     }else if(b.Parent!=null&&(folded.Contains(b.Parent)||folded.Contains(app.Scene.All[b.Parent].Parent)))continue;
     Rows.Add(b);
    }
@@ -120,18 +120,41 @@ class Browser:Control{
    if(clip){
     Txt(g,b.Col.ToString("00"),17,y,39,H,b.Playing?Mint:Dim,Mini,true);
     if(b.Playing)Txt(g,"▶",4,y,14,H,Mint,Mini);
-    Txt(g,b.Name,61,y,Width-85,H,sel?Mint:White,Mini);
+    Txt(g,app.PanelName(b.Key,b.Name),61,y,Width-85,H,sel?Mint:White,Mini);
    }else{
     Txt(g,b.Key=="main"?"◆":folded.Contains(b.Key)?"▶":"▼",5,y,23,H,group||sel?Mint:Dim,Mini,true);
     int left=b.Parent==null?32:44;
-    Txt(g,b.Key=="main"?"Composition":b.Name,left,y,Width-left-24,H,sel||group?Mint:White,Bold);
+    Txt(g,app.PanelName(b.Key,b.Key=="main"?"Composition":b.Name),left,y,Width-left-24,H,sel||group?Mint:White,Bold);
    }
    if(i==hover||sel)for(int a=0;a<2;a++)for(int j=0;j<3;j++)Rect(g,Dim,Width-18+a*4,y+10+j*4,2,2);
   }
   if(Rows.Count*H>Height)Rect(g,Dim,Width-3,offset*Height/(Rows.Count*H),3,Math.Max(12,Height*Height/(Rows.Count*H)));
  }
 }
+// Consume Back before WinForms creates a mouse capture or dispatches a click.
+// Use the wheel packet's button state, so releasing Back outside is harmless.
+static class ZoomGesture {
+ public static bool Handle(Control target,ref Message m,Action<MouseEventArgs> wheel){
+  if(m.Msg<0x20A||m.Msg>0x20D)return false;
+  int flags=unchecked((int)m.WParam.ToInt64());
+  if(m.Msg!=0x20A){
+   if((flags>>16)!=1)return false;
+   m.Result=(IntPtr)1;return true;
+  }
+  if((flags&0x20)==0)return false;
+  int packed=unchecked((int)m.LParam.ToInt64());
+  var at=target.PointToClient(new Point(unchecked((short)packed),packed>>16));
+  wheel(new MouseEventArgs(MouseButtons.XButton1,0,at.X,at.Y,flags>>16));
+  m.Result=IntPtr.Zero;return true;
+ }
+ public static bool Ctrl(MouseEventArgs e)=>(Control.ModifierKeys&Keys.Control)!=0||
+  ((e.Button|Control.MouseButtons)&MouseButtons.XButton1)!=0;
+}
 class Surface:Control{
+ protected override void WndProc(ref Message m){
+  if(m.Msg>=0x20A&&m.Msg<=0x20D&&ZoomGesture.Handle(this,ref m,OnMouseWheel))return;
+  base.WndProc(ref m);
+ }
  public App app;
  public HashSet<string> Selection=new HashSet<string>();
  Dictionary<string,PanelState> frames=>app.Panels;
@@ -175,33 +198,59 @@ class Surface:Control{
   }
   Invalidate();
  }
- public void Exact(string id){
-  if(!frames.ContainsKey(id))return;
-  var frame=frames[id];
-  using(var f=new Form{Text="Taille du panneau à 100 %",BackColor=Header,ForeColor=White,Font=Regular,FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(342,131),StartPosition=FormStartPosition.CenterParent,MaximizeBox=false,MinimizeBox=false}){
-   Func<string,int,int,int,NumericUpDown> field=(name,left,v,min)=>{
-    var label=new Label{Text=name+" (px)",ForeColor=Dim};label.SetBounds(left,12,145,22);
-    var n=new NumericUpDown{Minimum=min,Maximum=4096,Value=Limit(v,min,4096),BackColor=Tile,ForeColor=White};
-    n.SetBounds(left,39,144,27);f.Controls.Add(label);f.Controls.Add(n);return n;
-   };
-   var w=field("Largeur",16,frame.W,MinW);var h=field("Hauteur",181,frame.H,MinH);
-   var ok=new Button{Text="Appliquer",FlatStyle=FlatStyle.Flat,BackColor=Mint,ForeColor=Bg,DialogResult=DialogResult.OK};
-   ok.SetBounds(217,85,108,30);f.Controls.Add(ok);f.AcceptButton=ok;
-   var no=new Button{Text="Annuler",FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
-   no.SetBounds(99,85,108,30);f.Controls.Add(no);f.CancelButton=no;
-   if(f.ShowDialog(this)!=DialogResult.OK)return;
-   if(!frames.ContainsKey(id)||frames[id]!=frame)return;
-   foreach(var k in Selection.Where(frames.ContainsKey)){frames[k].W=(int)w.Value;frames[k].H=(int)h.Value;app.Folded.Remove(k);}
-   Invalidate();
-  }
+ TextBox editor;
+ string editKey,editSlot;
+ public bool Editing=>editor!=null;
+ public void EndEdit(bool save){
+  if(editor==null)return;
+  var box=editor;var id=editKey;var slot=editSlot;editor=null;editKey=editSlot=null;
+  var name=box.Text;Controls.Remove(box);box.Dispose();
+  if(save&&slot!=null)app.RenameCommand(id,slot,name);
+  else if(save)app.Rename(id,name);
+  Invalidate();
  }
-
+ public void BeginRename(string id){
+  EndEdit(true);
+  if(!frames.ContainsKey(id)||!app.Scene.All.ContainsKey(id))return;
+  var r=BoundsOf(id);var board=app.Scene.All[id];
+  var box=NameBox(app.PanelName(id,board.Name));editKey=id;
+  int x=Limit((int)((r.X-PanX+28)*Zoom),0,Math.Max(0,Width-220));
+  int y=Limit((int)((r.Y-offset+Bar/2)*Zoom)-box.PreferredHeight/2,0,Math.Max(0,Height-box.PreferredHeight));
+  box.SetBounds(x,y,Math.Min(Width-x,Math.Max(215,(int)((r.Width-100)*Zoom))),box.PreferredHeight);
+  OpenEditor(box);
+ }
+ // Rename one control of a custom panel, over its own cell.
+ public void BeginRename(string id,string slot){
+  EndEdit(true);
+  if(!frames.ContainsKey(id)||!app.Scene.All.ContainsKey(id)||app.Folded.Contains(id))return;
+  var dials=app.Ordered(app.Scene.All[id]);int i=dials.FindIndex(d=>d.Slot==slot);if(i<0)return;
+  var c=Cell(BoundsOf(id),i);
+  var box=NameBox(app.CommandLabel(id,slot)??dials[i].Name);editKey=id;editSlot=slot;
+  int w=Math.Min(Width,Math.Max(150,(int)(c.Width*Zoom)));
+  int x=Limit((int)((c.X+c.Width/2-PanX)*Zoom)-w/2,0,Math.Max(0,Width-w));
+  int y=Limit((int)((c.Y+c.Height/2-offset)*Zoom)-box.PreferredHeight/2,0,Math.Max(0,Height-box.PreferredHeight));
+  box.SetBounds(x,y,w,box.PreferredHeight);OpenEditor(box);
+ }
+ TextBox NameBox(string text)=>new TextBox{Text=text,MaxLength=72,BackColor=Bg,ForeColor=Mint,Font=Bold,BorderStyle=BorderStyle.FixedSingle};
+ void OpenEditor(TextBox box){
+  editor=box;
+  box.KeyDown+=(s,e)=>{
+   if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Escape){
+    e.SuppressKeyPress=true;EndEdit(e.KeyCode==Keys.Enter);Focus();
+   }
+  };
+  box.LostFocus+=(s,e)=>{if(editor==box)EndEdit(true);};
+  Controls.Add(box);box.BringToFront();box.Focus();box.SelectAll();
+ }
  string task="",key;
  Point start,mouse;
  Rectangle rubber,drop;
  Dictionary<string,PanelState> origins;
  HashSet<string> prior;
  Dial dial;double initial;
+ Rectangle controlCell;
+ bool fine;
+ double SliderValue(int x)=>(x-controlCell.X-7)/(double)Math.Max(1,controlCell.Width-14);
  int dragIndex;
  ToolTip tip=new ToolTip{InitialDelay=380,ReshowDelay=100};
  string help="";
@@ -275,7 +324,7 @@ class Surface:Control{
  }
  public void LayoutMenu(Control anchor){
   var m=MenuBox();
-  m.Items.Add("Taille de la sélection…",null,(s,e)=>{if(Selection.Count>0)Exact(Selection.First());}).Enabled=Selection.Count>0;
+  m.Items.Add("Renommer le panneau",null,(s,e)=>{if(Selection.Count==1)BeginRename(Selection.First());}).Enabled=Selection.Count==1;
   m.Items.Add("Cadrer les panneaux",null,(s,e)=>Fit());
   m.Items.Add("Ranger en mosaïque",null,(s,e)=>TileAll());
   m.Items.Add("Mosaïque compacte",null,(s,e)=>{app.Compact=true;TileAll();app.Compact=false;});
@@ -292,14 +341,14 @@ class Surface:Control{
  public void QuickGroup(){
   if(Busy)return;
   Place();
-  if(Selection.Count<2){app.Notice("Sélectionne au moins deux panneaux pour les grouper.");return;}
+  if(Selection.Count<1){app.Notice("Sélectionne un ou plusieurs panneaux.");return;}
   int n=1;
   while(frames.Values.Any(f=>f.Group=="Groupe "+n))n++;
   string name="Groupe "+n;app.Muted.Remove(name);
   Bind(Selection,name);
  }
  public void CreateGroup(){
-  Place();if(Selection.Count<2){app.Notice("Sélectionne au moins deux panneaux avec Ctrl + clic ou un rectangle.");return;}
+  Place();if(Selection.Count<1){app.Notice("Sélectionne un ou plusieurs panneaux.");return;}
   var keys=Selection.ToList();var name=app.AskGroup();
   if(String.IsNullOrEmpty(name)||keys.Any(k=>!frames.ContainsKey(k)))return;
   if(frames.Values.Any(p=>p.Group==name)){app.Notice("Ce nom existe déjà. Utilise Groupes pour ajouter les panneaux.");return;}
@@ -307,18 +356,34 @@ class Surface:Control{
  }
  public void Bind(IEnumerable<string> keys,string group){
   foreach(string k in keys)frames[k].Group=group;
-  app.Notice(group==null?"Panneaux dissociés.":group+"    /    Contrôle commun par numéro de Link.");Invalidate();
+  app.RefreshBanks(group);
+  app.Notice(group==null?"Panneaux dissociés.":group+"    /    Profil MIDI actif.");Invalidate();
  }
  public void Groups(Control anchor){
   Place();var m=MenuBox();
-  m.Items.Add("Créer avec la sélection    Ctrl + G",null,(s,e)=>CreateGroup()).Enabled=Selection.Count>=2;
+  m.Items.Add("Créer avec la sélection    Ctrl + G",null,(s,e)=>CreateGroup()).Enabled=Selection.Count>=1;
+  var banks=frames.Values.Select(f=>f.Group).Where(g=>g!=null).Distinct().OrderBy(g=>g).ToList();
+  if(banks.Count>0){
+   m.Items.Add(new ToolStripSeparator());
+   m.Items.Add(app.Learning?"AFFECTER UN PAD AU GROUPE":"PROFIL MIDI ACTIF").Enabled=false;
+   foreach(string group in banks){
+    var map=app.SwitchFor(group);
+    string label=(app.ListeningFor(group)?"ÉCOUTE   ":app.ActiveBank==group?"●   ":"     ")+group.Replace("&","&&")+(map==null?"":"     "+map.Label());
+    var item=m.Items.Add(label,null,(s,e)=>{if(app.Learning)app.ArmBank(group);else app.ActivateBank(group);});
+    item.ForeColor=app.ListeningFor(group)?Orange:app.ActiveBank==group?Mint:White;
+   }
+   m.Items.Add(new ToolStripSeparator());
+  }
   m.Items.Add("Dissocier la sélection",null,(s,e)=>Bind(Selection,null)).Enabled=Selection.Any(k=>frames[k].Group!=null);
-  foreach(var name in frames.Values.Select(f=>f.Group).Where(g=>g!=null).Distinct().OrderBy(g=>g)){
+  foreach(var name in banks){
    var root=new ToolStripMenuItem((app.Muted.Contains(name)?"Pause   ·   ":"")+name.Replace("&","&&")+"   ("+Members(name).Length+")");
+   root.DropDownItems.Add("Activer le profil MIDI",null,(s,e)=>app.ActivateBank(name));
+   root.DropDownItems.Add("Affecter un pad MIDI…",null,(s,e)=>app.ArmBank(name));
+   if(app.SwitchFor(name)!=null)root.DropDownItems.Add("Délier le pad MIDI",null,(s,e)=>app.ArmBank(name,true));
    root.DropDownItems.Add("Sélectionner les membres",null,(s,e)=>{Selection=new HashSet<string>(Members(name));app.RefreshBoards();});
    root.DropDownItems.Add("Ajouter la sélection",null,(s,e)=>Bind(Selection,name)).Enabled=Selection.Count>0;
    root.DropDownItems.Add(app.Muted.Contains(name)?"Réactiver le lien":"Suspendre le lien",null,(s,e)=>{if(!app.Muted.Add(name))app.Muted.Remove(name);Invalidate();});
-   root.DropDownItems.Add("Dissoudre le groupe",null,(s,e)=>{foreach(var p in frames.Values)if(p.Group==name)p.Group=null;app.Muted.Remove(name);Invalidate();});
+   root.DropDownItems.Add("Dissoudre le groupe",null,(s,e)=>{foreach(var p in frames.Values)if(p.Group==name)p.Group=null;app.Muted.Remove(name);app.RefreshBanks();Invalidate();});
    m.Items.Add(root);
   }
   m.Show(anchor,0,anchor.Height);
@@ -333,7 +398,11 @@ class Surface:Control{
   }
   m.Items.Add("Couleur personnalisée…",null,(s,e)=>{
    using(var picker=new ColorDialog{FullOpen=true,Color=Header})if(picker.ShowDialog(this)==DialogResult.OK)Tint(picker.Color);
-  });m.Show(this,at);
+  });
+  if(Selection.Count==1&&app.TargetPanel!=null&&app.Custom[app.TargetPanel].Count==0){
+   var empty=app.TargetPanel;m.Items.Add("Supprimer le panneau vide",null,(s,e)=>app.DeleteEmpty(empty));
+  }
+  m.Show(this,at);
  }
  public void Tint(Color c){foreach(string k in Selection)if(frames.ContainsKey(k))frames[k].Tint=c.ToArgb();Invalidate();}
  int Snap(int pos,int size,IEnumerable<int> targets,bool resize,out int guide){
@@ -393,11 +462,12 @@ class Surface:Control{
  public void CancelDrag(){task="";key=null;dial=null;rubber=Rectangle.Empty;ClearGuides();Capture=false;Invalidate();}
  protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture&&Busy)CancelDrag();}
  protected override void OnMouseWheel(MouseEventArgs e){if(Busy)return;
-  if((ModifierKeys&(Keys.Control|Keys.Shift))==(Keys.Control|Keys.Shift)){
+  bool ctrl=ZoomGesture.Ctrl(e);
+  if(ctrl&&(ModifierKeys&Keys.Shift)!=0){
    var b=Hit(World(e.Location));if(b==null)return;
    if(!Selection.Contains(b.Key))SelectOnly(b.Key);
    ScalePanels(Math.Pow(1.1,e.Delta/120.0));app.SelectionChanged();
-  }else if((ModifierKeys&Keys.Control)!=0)ZoomBy(Math.Pow(1.15,e.Delta/120.0),e.Location);
+  }else if(ctrl)ZoomBy(Math.Pow(1.15,e.Delta/120.0),e.Location);
   else if((ModifierKeys&Keys.Shift)!=0)View(Zoom,PanX-(int)(e.Delta*.55/Zoom),offset);
   else View(Zoom,PanX,offset-(int)(e.Delta*.55/Zoom));}
  Board Hit(Point p)=>app.VisibleBoards().LastOrDefault(b=>frames.ContainsKey(b.Key)&&BoundsOf(b.Key).Contains(p));
@@ -419,7 +489,9 @@ class Surface:Control{
   var b=Hit(start);bool ctrl=(ModifierKeys&Keys.Control)!=0;
   if(b==null){
    prior=ctrl?new HashSet<string>(Selection):new HashSet<string>();
-   Selection=new HashSet<string>(prior);task="select";Capture=true;app.RefreshBoards();return;
+   Selection=new HashSet<string>(prior);task="select";Capture=true;
+   if(e.Button==MouseButtons.Left&&ModifierKeys==Keys.None)app.tools.Hold(this,e.Location);
+   app.RefreshBoards();return;
   }
   key=b.Key;var r=BoundsOf(key);
   if(ctrl){
@@ -428,21 +500,40 @@ class Surface:Control{
   if(!Selection.Contains(key))SelectOnly(key);
   app.Raise(key);
   int right=r.Right-start.X;
+  var group=frames[key].Group;
+  if(group!=null&&start.Y>=r.Top+4&&start.Y<r.Top+Bar&&right>67&&right<=67+Math.Min(133,r.Width/3)){
+   if(app.Learning)app.ArmBank(group,e.Button==MouseButtons.Right);
+   else if(e.Button==MouseButtons.Left)app.ActivateBank(group);
+   else Palette(e.Location);
+   return;
+  }
   grip=Edges(r,start);
   if(grip!=Edge.None){
    task="size";Cursor=Pointer(grip);
   }else if(start.Y<r.Top+Bar){
-   if(e.Clicks==2&&right>66&&start.X-r.X>=30){Exact(key);return;}
+   if(e.Clicks==2&&right>66&&start.X-r.X>=30){Capture=false;BeginRename(b.Key);return;}
    if(right<=32){CloseSelection();return;}
    if(right<=66||e.Button==MouseButtons.Right){Palette(e.Location);return;}
    if(start.X-r.X<30){if(!app.Folded.Add(key))app.Folded.Remove(key);Invalidate();return;}
    task="move";origins=Selection.ToDictionary(k=>k,k=>{
     var p=frames[k].Copy();var rect=BoundsOf(k);p.X=rect.X;p.Y=rect.Y;return p;});
   }else{
+   if(b.Kind=="Perso"&&b.Dials.Count==0&&e.Button==MouseButtons.Left){
+    SelectOnly(b.Key);if(app.picker==null)app.OpenPicker();else app.picker.RefreshTarget();return;
+   }
    dragIndex=IndexOf(b,start);if(dragIndex<0)return;
    if(app.Learning){app.Arm(b,app.Ordered(b)[dragIndex],e.Button==MouseButtons.Right);return;}
+   if(b.Kind=="Perso"&&e.Button==MouseButtons.Right&&!app.Organize){app.CommandMenu(b,app.Ordered(b)[dragIndex]);return;}
    if(app.Organize||e.Button==MouseButtons.Right)task="order";
-   else if(app.Online){task="dial";dial=app.Ordered(b)[dragIndex];initial=dial.Value;}
+   else if(!app.Ordered(b)[dragIndex].Numeric&&app.Online){task="press";dial=app.Ordered(b)[dragIndex];}
+   else if(app.Online){task="dial";dial=app.Ordered(b)[dragIndex];initial=dial.Value;
+    controlCell=Cell(r,dragIndex);fine=(ModifierKeys&Keys.Shift)!=0;
+    if(dial.Slider&&!fine)app.Adjust(b,dial,SliderValue(start.X));
+    if(dial.Style=="spinner"){
+     int dir=start.X<controlCell.X+22?-1:start.X>=controlCell.Right-22?1:0;
+     if(dir!=0){initial+=dir*dial.Step/(dial.Factor*(dial.High-dial.Low));app.Adjust(b,dial,initial);}
+    }
+   }
   }
   if(geometry)Prepare(r);
   if(Busy)Capture=true;
@@ -457,12 +548,16 @@ class Surface:Control{
   if(task=="scroll"){Scroll(e.Y);return;}
   if(geometry){TransformPanel(dx,dy);return;}
   if(task=="select"){
+   if(app.tools.CheckHold(this,e))return;
    rubber=new Rectangle(Math.Min(mouse.X,start.X),Math.Min(mouse.Y,start.Y),Math.Abs(dx),Math.Abs(dy));
    Selection=new HashSet<string>(prior);
    foreach(string k in KeysOnScreen())if(BoundsOf(k).IntersectsWith(rubber))Selection.Add(k);
    app.SelectionChanged();
   }else if(task=="dial"){
-   app.Adjust(app.Scene.All[key],dial,initial+(dx-dy)*Zoom/((ModifierKeys&Keys.Shift)!=0?1200.0:160));return;
+   double n=initial+(dx-dy)*Zoom/((ModifierKeys&Keys.Shift)!=0?1200.0:160);
+   if(dial.Slider)n=fine?initial+dx/(double)Math.Max(1,controlCell.Width-14)/10:SliderValue(mouse.X);
+   if(dial.Style=="spinner")n=initial+Math.Round((dx-dy)*Zoom/(fine?15:3))*dial.Step/(dial.Factor*(dial.High-dial.Low));
+   app.Adjust(app.Scene.All[key],dial,n);return;
   }else if(!Busy){
    var b=Hit(mouse);Cursor=Cursors.Cross;string text="";
    if(b!=null){
@@ -473,10 +568,10 @@ class Surface:Control{
      Cursor=Cursors.Hand;
      if(right<=32)text=Selection.Contains(b.Key)&&Selection.Count>1?"Fermer la sélection":"Fermer ce panneau";
      else if(right<=66)text="Couleur du bandeau";else if(mouse.X-r.X<30)text="Replier / déplier";
-     else{Cursor=Cursors.SizeAll;text="Glisser pour déplacer   ·   Double-clic pour la taille exacte";}
+     else{Cursor=Cursors.SizeAll;text="Glisser pour déplacer   ·   Double-clic pour renommer";}
     }
     else{
-     int i=IndexOf(b,mouse);if(i>=0){var d=app.Ordered(b)[i];text=d.Name+"   /   "+d.Slot;Cursor=app.Learning?Cursors.Hand:app.Organize?Cursors.SizeWE:Cursors.SizeNS;}
+     int i=IndexOf(b,mouse);if(i>=0){var d=app.Ordered(b)[i];text=d.Caption??(d.Name+"   /   "+d.Slot);var label=app.CommandLabel(b.Key,d.Slot);if(label!=null)text=label+"   ·   "+text;Cursor=app.Learning||!d.Numeric?Cursors.Hand:app.Organize||d.Slider?Cursors.SizeWE:Cursors.SizeNS;}
     }
    }
    if(help==text&&previousHover==b)return;previousHover=b;SetTip(text);
@@ -484,6 +579,18 @@ class Surface:Control{
   Invalidate();
  }
  protected override void OnMouseUp(MouseEventArgs e){
+  if(task=="press"){
+   var b=app.Scene.All[key];var selected=dial;var pos=World(e.Location);bool hit=IndexOf(b,pos)==dragIndex;var cell=Cell(BoundsOf(key),dragIndex);CancelDrag();
+   if(hit&&selected.Kind=="ParamColor"){
+    if(selected.PaletteMode){app.OpenColors(selected);return;}
+    var area=SwatchArea(cell,selected);
+    if(area.Contains(pos)){
+     int i=(pos.X-area.X)*selected.Swatches.Length/area.Width;
+     app.LiveColor(selected,selected.Swatches[i]);return;
+    }
+   }
+   if(hit)app.Fire(selected);return;
+  }
   if(task=="order"){
    var b=app.Scene.All[key];int i=IndexOf(b,World(e.Location));
    if(i>=0){
@@ -493,13 +600,90 @@ class Surface:Control{
   }
   CancelDrag();
  }
- void DrawDial(Graphics g,Rectangle c,Dial d,bool hot){
+ Rectangle SwatchArea(Rectangle c,Dial d){
+  if(d.Swatches.Length==0||c.Height<(String.IsNullOrEmpty(d.Effect)?40:56))return Rectangle.Empty;
+  return new Rectangle(c.X+5,c.Bottom-20,c.Width-10,17);
+ }
+ Color Chip(string hex){
+  if(!Dial.IsColor(hex))return Tile;
+  var rgb=ColorTranslator.FromHtml(hex.Substring(0,7));
+  return hex.Length==9?Color.FromArgb(Convert.ToInt32(hex.Substring(7),16),rgb):rgb;
+ }
+ void PaintChip(Graphics g,Rectangle r,string hex,bool chosen){
+  var color=Chip(hex);
+  if(color.A<255){
+   Rect(g,Dim,r.X,r.Y,r.Width,r.Height);
+   for(int y=0;y<r.Height;y+=5)for(int x=0;x<r.Width;x+=5)
+    if((x/5+y/5)%2==0)Rect(g,Tile,r.X+x,r.Y+y,Math.Min(5,r.Width-x),Math.Min(5,r.Height-y));
+  }
+  Rect(g,color,r.X,r.Y,r.Width,r.Height);
+  if(chosen)g.DrawRectangle(color.GetBrightness()>.56?Pens.Black:Pens.White,r.X+1,r.Y+1,r.Width-3,r.Height-3);
+ }
+ void DrawWidget(Graphics g,Rectangle c,Dial d,bool hot,string alias){
+  var area=SwatchArea(c,d);
+  int x=c.X+5,w=c.Width-10,bottom=area.IsEmpty?c.Bottom-3:area.Top-2;
+  int y=c.Y+1;
+  bool effect=!String.IsNullOrEmpty(d.Effect);
+  if(bottom-y>=49){if(effect)Txt(g,d.Effect,x,y,w,16,Mint,Mini,true);y+=16;effect=false;}
+  if(bottom-y>=33){Txt(g,alias??(effect?d.Display:d.Name),x,y,w,16,effect?Mint:White,Mini,true);y+=17;}
+  int h=Math.Min(32,Math.Max(1,bottom-y));y+=Math.Min(4,(bottom-y-h)/2);
+  Color face=hot?Color.FromArgb(78,78,78):Tile;
+  if(d.Kind=="ParamColor"){
+   if(d.PaletteMode){
+    int split=w>72?w-60:0;
+    for(int k=0;k<split&&d.Swatches.Length>0;k++)Rect(g,Chip(d.Swatches[k*d.Swatches.Length/split]),x+k,y,1,h);
+    Rect(g,face,x+split,y,w-split,h);Txt(g,"Preset ▾",x+split,y,w-split,h,Mint,Mini,true);
+   }else PaintChip(g,new Rectangle(x,y,w,h),d.Raw,false);
+   if(!area.IsEmpty)for(int i=0;i<d.Swatches.Length;i++){
+    int n=d.Swatches.Length,left=area.X+(i*area.Width+n-1)/n,right=area.X+((i+1)*area.Width+n-1)/n;
+    PaintChip(g,new Rectangle(left,area.Y,Math.Max(1,right-left-1),area.Height),d.Swatches[i],right-left>=5&&String.Equals(d.Raw,d.Swatches[i],StringComparison.OrdinalIgnoreCase));
+   }
+   return;
+  }
+  if(d.Slider){
+   int px=Limit((int)Math.Round(d.Value*(w-4)),0,w-4);
+   int track=Math.Min(9,h/3),ty=y+h-track;
+   Rect(g,face,x,y,w,h);
+   Txt(g,d.Number,x,y,w,h-track,White,Mini,true);
+   Rect(g,Bg,x,ty,w,track);
+   if(d.Style!=null&&d.Style.StartsWith("slider_color_")){
+    Color end=d.Style=="slider_color_red"?Color.Red:d.Style=="slider_color_green"?Color.Lime:d.Style=="slider_color_blue"?Color.Blue:Color.White;
+    using(var brush=new LinearGradientBrush(new Rectangle(x,ty,w,track),Color.Black,end,0f)){
+     if(d.Style=="slider_color_hue")brush.InterpolationColors=new ColorBlend{Colors=new[]{Color.Red,Color.Yellow,Color.Lime,Color.Cyan,Color.Blue,Color.Magenta,Color.Red},Positions=new[]{0f,1f/6,2f/6,.5f,4f/6,5f/6,1f}};
+     g.FillRectangle(brush,x,ty,w,track);
+    }
+   }else Rect(g,Soft,x,ty,px+2,track);
+   Rect(g,Bg,x+px-1,ty-3,6,track+4);Rect(g,hot?White:Mint,x+px,ty-2,4,track+2);
+   return;
+  }
+  if(d.Style=="spinner"){
+   Rect(g,face,x,y,w,h);
+   Txt(g,"−",x,y,17,h,Mint,Bold,true);Txt(g,"+",x+w-17,y,17,h,Mint,Bold,true);
+   Txt(g,d.Number,x+14,y,w-28,h,White,Mini,true);return;
+  }
+  if(d.Kind=="ParamChoice"||d.Textual){
+   Rect(g,face,x,y,w,h);
+   string label=d.Raw??"";
+   if(d.Kind=="ParamFile")label=label.Split('/','\\').Last();
+   Txt(g,label,x+4,y,w-23,h,White,Mini);
+   Txt(g,d.Kind=="ParamChoice"?"▼":d.Kind=="ParamFile"?"…":"✎",x+w-19,y,19,h,Mint,Mini,true);return;
+  }
+  bool active=(d.Kind=="Clip"||d.Kind=="ParamBoolean")&&d.Value>.5;
+  Rect(g,active?Mint:face,x,y,w,h);
+  Txt(g,d.Badge??"Activer",x+2,y,w-4,h,active?Bg:White,Mini,true);
+ }
+ void DrawDial(Graphics g,Rectangle c,Dial d,bool hot,string alias){
+  if(!d.Numeric||d.Slider||d.Style=="spinner"){DrawWidget(g,c,d,hot,alias);return;}
+  if(!String.IsNullOrWhiteSpace(d.Effect)&&c.Height>=62){
+   Txt(g,d.Effect,c.X+2,c.Y+1,c.Width-4,18,Mint,Mini,true);
+   c.Y+=19;c.Height-=19;
+  }
   if(c.Height<71||c.Width<50){
    int w=Math.Max(4,(int)((c.Width-8)*Math.Max(0,Math.Min(1,d.Value))));
    Rect(g,Tile,c.X+4,c.Bottom-6,c.Width-8,3);
    Rect(g,Mint,c.X+4,c.Bottom-6,w,3);
-   Txt(g,c.Height<41?(d.Value*100).ToString("0")+"%":d.Name,c.X+2,c.Y,c.Width-4,c.Height<41?c.Height-5:20,White,Mini,true);
-   if(c.Height>=41)Txt(g,(d.Value*100).ToString("0")+"%",c.X,c.Y+18,c.Width,c.Height-24,Dim,Mini,true);
+   Txt(g,c.Height<41?d.Number:alias??d.Name,c.X+2,c.Y,c.Width-4,c.Height<41?c.Height-5:20,White,Mini,true);
+   if(c.Height>=41)Txt(g,d.Number,c.X,c.Y+18,c.Width,c.Height-24,Dim,Mini,true);
    return;
   }
   int radius=Limit(Math.Min((c.Width-18)/3,(c.Height-42)*2/5),11,65);
@@ -516,8 +700,8 @@ class Surface:Control{
    double a=angle*Math.PI/180;
    g.DrawLine(pen,x,y,x+(float)Math.Cos(a)*radius*.84f,y+(float)Math.Sin(a)*radius*.84f);
   }
-  Txt(g,d.Name,c.X+2,c.Bottom-38,c.Width-4,20,White,c.Width<100?Mini:Regular,true);
-  Txt(g,(d.Value*100).ToString("0.#")+" %",c.X,c.Bottom-18,c.Width,17,hot?Mint:Dim,Mini,true);
+  Txt(g,alias??d.Name,c.X+2,c.Bottom-38,c.Width-4,20,White,c.Width<100?Mini:Regular,true);
+  Txt(g,d.Number,c.X,c.Bottom-18,c.Width,17,hot?Mint:Dim,Mini,true);
  }
  [Flags] enum Edge{None=0,Left=1,Right=2,Top=4,Bottom=8}
  Edge grip;
@@ -590,6 +774,7 @@ class Surface:Control{
   public string Title,Group;
   public int Tint,Columns;
   public bool Paused,Folded,Reorder;
+  public string[] LastText=new string[8];public int Count;
   public Dial[] Slots=new Dial[8];
   public double[] Values=new double[8];
   public void Dispose(){Image?.Dispose();}
@@ -623,7 +808,7 @@ class Surface:Control{
   Rect(g,Color.FromArgb(26,26,26),x,y,w,h);
   Rect(g,tint,x,y,w,Bar);
   Txt(g,fold?"▶":"▼",x+5,y,23,Bar,fg,Mini,true);
-  string title=b.Caption+"   /   "+b.Name;
+  string title=b.Caption+"   /   "+app.PanelName(b.Key,b.Name);
   int groupWidth=frame.Group==null?0:Math.Min(133,w/3);
   Txt(g,title,x+32,y,w-100-groupWidth,Bar,fg,Bold);
   if(groupWidth>0){
@@ -636,11 +821,12 @@ class Surface:Control{
    g.DrawLine(pen,r.Right-22,y+12,r.Right-12,y+22);g.DrawLine(pen,r.Right-22,y+22,r.Right-12,y+12);
   }
   if(!fold){
+   if(ds.Count==0)Txt(g,"Pipette   ·   Ajouter un paramètre",r.X,r.Y+Bar,r.Width,r.Height-Bar,Dim,Mini,true);
    for(int i=0;i<ds.Count;i++){
     var c=Cell(r,i);bool hot=hotIndex==i;
     if(hot)Rect(g,Line,c.X,c.Y,c.Width,c.Height);
     if(reorder)Rect(g,Soft,c.X+3,c.Y,c.Width-6,2);
-    DrawDial(g,c,ds[i],hot);
+    DrawDial(g,c,ds[i],hot,app.CommandLabel(b.Key,ds[i].Slot));
    }
    using(var pen=new Pen(Dim,1.5f))for(int d=7;d<=17;d+=5)g.DrawLine(pen,r.Right-d,r.Bottom-4,r.Right-4,r.Bottom-d);
   }
@@ -667,14 +853,17 @@ class Surface:Control{
    }
    bool paused=frame.Group!=null&&app.Muted.Contains(frame.Group);
    int columns=ColumnsFor(r);
-   rebuild|=c.Tint!=frame.Tint||c.Folded!=fold||c.Title!=b.Name||c.Group!=frame.Group||
+   rebuild|=c.Tint!=frame.Tint||c.Folded!=fold||c.Title!=app.PanelName(b.Key,b.Name)||c.Group!=frame.Group||
      c.Paused!=paused||c.Reorder!=reorder||c.Columns!=columns;
+   if(c.Count!=ds.Count){rebuild=true;c.Count=ds.Count;}
    if(!fold)for(int i=0;i<ds.Count;i++){
+    string paint=ds[i].PaintKey+"\n"+app.CommandLabel(b.Key,ds[i].Slot);
+    if(c.LastText[i]!=paint){rebuild=true;c.LastText[i]=paint;}
     if(c.Slots[i]!=ds[i]||c.Values[i]!=ds[i].Value)rebuild=true;
     c.Slots[i]=ds[i];c.Values[i]=ds[i].Value;
    }
    if(rebuild){
-    c.Tint=frame.Tint;c.Folded=fold;c.Title=b.Name;c.Group=frame.Group;
+    c.Tint=frame.Tint;c.Folded=fold;c.Title=app.PanelName(b.Key,b.Name);c.Group=frame.Group;
     c.Paused=paused;c.Reorder=reorder;c.Columns=columns;
     using(var dc=Graphics.FromImage(c.Image)){
      dc.SmoothingMode=SmoothingMode.AntiAlias;dc.ScaleTransform(scale,scale);
@@ -694,8 +883,16 @@ class Surface:Control{
     var cell=Cell(r,hot);
     Rect(g,Line,cell.X,cell.Y,cell.Width,cell.Height);
     if(reorder)Rect(g,Soft,cell.X+3,cell.Y,cell.Width-6,2);
-    DrawDial(g,cell,ds[hot],true);
+    DrawDial(g,cell,ds[hot],true,app.CommandLabel(b.Key,ds[hot].Slot));
    }
+  }
+  if(frame.Group!=null&&(app.Learning||frame.Group==app.ActiveBank)){
+   int gw=Math.Min(133,r.Width/3),gx=r.Right-67-gw;
+   bool listen=app.ListeningFor(frame.Group);
+   var color=listen?Orange:frame.Group==app.ActiveBank?Mint:Tile;
+   string label=listen?"ÉCOUTE":app.Learning?(app.SwitchFor(frame.Group)?.Label()??"+ Pad  "+frame.Group):"♪  "+frame.Group;
+   Rect(g,color,gx,r.Y+4,gw,Bar-8);
+   Txt(g,label,gx+2,r.Y+4,gw-4,Bar-8,color==Tile?White:Bg,Mini,true);
   }
   if(app.Learning&&!fold){
    for(int i=0;i<ds.Count;i++){
@@ -748,6 +945,14 @@ class Surface:Control{
   }
  }
 }
+
+
+
+
+
+
+
+
 
 
 

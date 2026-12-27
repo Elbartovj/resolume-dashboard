@@ -17,18 +17,18 @@ static class Json {
  public static long Id(this J j)=>Convert.ToInt64(j.Get("id"));
  public static IEnumerable<J> Items(this J j,string k)=>(j.Get(k) as object[]??new object[0]).OfType<J>();
 }
-class Dial {
+partial class Dial {
  public long Id; public string Slot,Name; public double Value;
 }
 class Board {
  public string Key,Kind,Name,Parent;
- public int Row,Col;
+ public int Row,Col,PreviewChannel=-1; public bool HiddenTap;
  public long Select;
  public bool Selected,Playing;
  public List<Dial> Dials=new List<Dial>();
  public string Caption=> Kind=="Clip"?"L"+Row+"  ·  C"+Col:Kind=="Layer"?"L"+Row:Kind;
 }
-class Scene {
+partial class Scene {
  public Dictionary<string,Board> All=new Dictionary<string,Board>();
  public List<Board> List=new List<Board>();
  public Dictionary<long,Board> Select=new Dictionary<long,Board>();
@@ -41,12 +41,19 @@ class Scene {
   var b=new Board{Key=kind=="Composition"?"main":kind+data.Id(),Kind=kind,Row=row,Col=col,Parent=parent,
     Name=String.IsNullOrWhiteSpace(name)?kind+" "+(col>0?col:row):name,Select=sel.Id(),Selected=sel.Str("value")=="True",
     Playing=data.Obj("connected").Str("value").StartsWith("Connected")};
+  if(kind!="Clip")foreach(var effect in data.Obj("video").Items("effects")){
+   if(effect.Str("name")!="Dash Preview"||effect.Obj("bypassed").Str("value")=="True")continue;
+   if(effect.Obj("params").Obj("Source")==null)b.HiddenTap=true;
+   int ch;
+   if(int.TryParse(effect.Obj("params").Obj("Source").Str("index"),out ch)&&ch>=0&&ch<97)b.PreviewChannel=ch;
+  }
   foreach(var pair in data.Obj("dashboard")??new J()){
    J p=pair.Value as J;if(p.Id()==0)continue;
    string alt=p.Obj("view").Str("alternative_name");
    var d=new Dial{Slot=pair.Key,Name=String.IsNullOrWhiteSpace(alt)?pair.Key:alt,Value=Convert.ToDouble(p.Get("value")),Id=p.Id()};
    b.Dials.Add(d);Params[d.Id]=d;
   }
+  IndexBoard(b,data);
   All[b.Key]=b;List.Add(b);
   if(b.Select>0)Select[b.Select]=b;
   return b;
@@ -78,10 +85,14 @@ class Scene {
  }
 }
 class PanelState {
- public int X,Y,W,H,Tint; public string Group;
+ public int X,Y,W,H,Tint; public string Group,Title;
  public PanelState Copy()=>(PanelState)MemberwiseClone();
 }
 class Preset {
+ public string ActiveBank;
+ public Dictionary<string,MidiAssignment> Switches;
+ public Dictionary<string,List<string>> Custom;
+ public Dictionary<string,Dictionary<string,string>> Labels;
  public List<MidiAssignment> Midi;
  public float Zoom=1;public int PanX,PanY;
  public Dictionary<string,PanelState> Panels;
@@ -89,13 +100,18 @@ class Preset {
  public string Name,Composition,Current; public bool Compact,Magnet;
  public List<string> Pins=new List<string>();
  public Dictionary<string,List<string>> Order=new Dictionary<string,List<string>>();
+ public Dictionary<string,string> Colors=new Dictionary<string,string>();
  public Dictionary<string,Dictionary<string,double>> Values=new Dictionary<string,Dictionary<string,double>>();
  public List<string> Folded=new List<string>();
 }
 class Library {
+ public Dictionary<string,string[]> Imported=new Dictionary<string,string[]>();
+ public Dictionary<string,Dictionary<string,string>> Names=new Dictionary<string,Dictionary<string,string>>();
+ public Dictionary<string,Dictionary<string,List<string>>> Custom=new Dictionary<string,Dictionary<string,List<string>>>();
+ public Dictionary<string,Dictionary<string,Dictionary<string,string>>> Labels=new Dictionary<string,Dictionary<string,Dictionary<string,string>>>();
  public string MidiDevice;
  public Dictionary<string,List<MidiAssignment>> Midi=new Dictionary<string,List<MidiAssignment>>();
- public int Port=0;
+ public int Port=0;public bool AutoSaveArena=true;
  public int ResolvePort(){
   if(Port>0)return Port;
   foreach(string app in new[]{"Resolume Arena","Resolume Avenue"}){
@@ -127,7 +143,8 @@ class Library {
 }
 class Link:IDisposable {
  public Action<Scene> Update;
- public Action<long,object> Change;
+ public Action<long,string[]> PaletteChanged;
+ public Action<long,object,bool,string> Change;
  public Action<string> Status;
  public Action<long> Removed;
  readonly int port;
@@ -156,9 +173,13 @@ class Link:IDisposable {
        string json=Encoding.UTF8.GetString(stream.GetBuffer(),0,(int)stream.Length);
        if(json.Length>50000&&json.Substring(0,100).Contains("\"value\":{\"audio\""))continue;
        J msg=Json.Codec().DeserializeObject(json) as J;
+       if(msg.Id()!=0&&msg.Get("palette") is object[]){
+        var chips=((object[])msg.Get("palette")).OfType<string>().Select(ColorWindow.Expand).Where(Dial.IsColor).ToArray();
+        PaletteChanged?.Invoke(msg.Id(),chips);
+       }
        if(msg.Get("layers")!=null&&msg.Get("columns")!=null)Update(Scene.Parse(msg));
        else if(msg.Str("type")=="parameter_removed")Removed(msg.Id());
-       else if(msg.Id()!=0&&msg.Get("value")!=null)Change(msg.Id(),msg.Get("value"));
+       else if(msg.Id()!=0&&(msg.Get("value")!=null||msg.Str("valuetype")=="ParamEvent"))Change(msg.Id(),msg.Get("value"),msg.Str("type")=="parameter_update"||msg.Str("type")=="parameter_set",msg.Str("path"));
       }
      }
     }catch(Exception e){
@@ -169,10 +190,10 @@ class Link:IDisposable {
    try{await Task.Delay(2400,ct);}catch(OperationCanceledException){return;}
   }
  }
- public async Task Send(string op,long id,double? value=null){
+ public async Task Send(string op,long id,object value=null,string path=null){
   var ws=socket;if(ws==null||!Ready)return;
-  var data=new J{{"action",op},{"parameter","/parameter/by-id/"+id}};
-  if(value.HasValue)data["value"]=value.Value;
+  var data=new J{{"action",op},{"parameter",path??"/parameter/by-id/"+id}};
+  if(value!=null)data["value"]=value;
   byte[] bytes=Encoding.UTF8.GetBytes(Json.Codec().Serialize(data));
   await mutex.WaitAsync();
   try{
@@ -182,6 +203,12 @@ class Link:IDisposable {
  }
  public void Dispose(){cancel.Cancel();socket?.Abort();}
 }
+
+
+
+
+
+
 
 
 

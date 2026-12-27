@@ -21,6 +21,14 @@ class Mock {
     f.Controls.OfType<Button>().Single(b=>b.Text=="G").PerformClick();
     if(f.Panels.Values.Any(p=>p.Group!="Groupe 1"))throw new Exception("quick group");
     Console.WriteLine("G button OK");
+    foreach(int vk in new[]{13,27}){
+     mouse(515,110,23);mouse(514,110,23);
+     var editor=surface.Controls.OfType<TextBox>().Single();
+     editor.Text=vk==13?"Mes effets":"Annulé";
+     SendMessage(editor.Handle,256,(IntPtr)vk,IntPtr.Zero);
+     if(surface.Editing||f.PanelName("main","")!="Mes effets")throw new Exception("double click rename");
+    }
+    Console.WriteLine("Rename OK");
     f.ToggleMidi();
     mouse(513,165,80);mouse(514,165,80);
     f.ReceiveMidi(0xb2|(74<<8)|(90<<16));
@@ -36,7 +44,7 @@ class Mock {
     f.ReceiveMidi(0xb2|(74<<8)|(127<<16));
     f.ReceiveMidi(0x90|(54<<8)|(64<<16));f.ReceiveMidi(0x90|(54<<8));f.ReceiveMidi(0x80|(54<<8));
     f.ReceiveMidi(0xe4|(127<<8)|(127<<16));
-    if(f.Scene.All.Values.Any(b=>b.Dials.Skip(1).Take(3).Any(d=>d.Value!=1)))throw new Exception("MIDI group");
+    if(f.VisibleBoards().Any(b=>b.Dials.Skip(1).Take(3).Any(d=>d.Value!=1)))throw new Exception("MIDI group");
     if(Library.Load().Midi["Mock"].Count!=4)throw new Exception("MIDI storage");
     Console.WriteLine("MIDI Learn / channels / CC / note toggle / pitch bend / grouped / persistence OK");
     mouse(513,55,80);mouse(512,55,40);mouse(514,55,40);
@@ -75,6 +83,38 @@ class Mock {
     Console.WriteLine("Zoom / anchor / top-left resize / pan / fit OK");
     surface.CloseSelection();if(f.VisibleBoards().Count!=0)throw new Exception("close");
     Console.WriteLine("Rectangle / move / tint / snap / resize / close OK");
+    f.Controls.OfType<Button>().Single(b=>b.Text=="Suivre Arena").PerformClick();
+    f.Controls.OfType<Button>().Single(b=>b.Text=="+ Perso").PerformClick();
+    var id=f.TargetPanel;
+    if(id==null||f.Scene.All[id].Dials.Count!=0)throw new Exception("new panel");
+    f.OpenPicker();f.picker.Opacity=0;await Task.Delay(360);
+    var action=f.picker.Candidate;
+    if(action==null||action.Kind!="Clip")throw new Exception("clip selection");
+    f.picker.Confirm();f.picker.Confirm();
+    f.AddCustom(f.Scene.ById[403],id);f.AddCustom(f.Scene.ById[404],id);
+    f.picker.Close();
+    if(f.Scene.All[id].Dials.Count!=3)throw new Exception("picker list");
+    f.Adjust(f.Scene.All[id],f.Scene.ById[403],.75);
+    f.Fire(f.Scene.ById[404]);await Task.Delay(150);
+    f.AddCustom(f.Scene.ById[405],id);
+    surface.View(1,0,0);
+    var panel=f.Panels[id];panel.X=8;panel.Y=8;panel.W=412;panel.H=242;
+    f.Raise(id);
+    mouse(513,150,90);mouse(512,210,90);mouse(514,210,90);
+    mouse(513,388,132);mouse(514,388,132);
+    await Task.Delay(150);
+    f.OpenColors(f.Scene.ById[405]);f.colors.Opacity=0;
+    SendMessage(f.colors.Handle,513,(IntPtr)1,(IntPtr)(239+(154<<16)));
+    SendMessage(f.colors.Handle,514,IntPtr.Zero,(IntPtr)(239+(154<<16)));
+    await Task.Delay(130);f.colors.Close();
+    var color=f.Scene.ById[406];
+    if(!color.PaletteMode)throw new Exception("Colorize");
+    var response=await f.WritePalette(color,new[]{"#112233ff","#44556688"});
+    if(response!=null||color.Swatches[1]!="#44556688")throw new Exception("palette "+response);
+    if(await f.WritePalette(color,new[]{"#ffffffff"})==null)throw new Exception("false confirmation");
+    Console.WriteLine("Colorize palette / readback / rejected palette OK");
+    f.Fire(action);
+    Console.WriteLine("Picker / clip / scaled range / button OK");
     await Task.Delay(900);
     if(f.Scene.Name!="Autre composition"||f.Current!="main"||f.Scene.All.ContainsKey("Layer10")||!f.Scene.All.ContainsKey("Layer20"))throw new Exception("switch");
     if(f.Mapping("main","Link 2")!=null)throw new Exception("mapping leak");
@@ -85,6 +125,11 @@ class Mock {
   Application.Run(f);
  }
 }
+
+
+
+
+
 
 
 

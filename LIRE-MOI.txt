@@ -1,5 +1,6 @@
 ﻿DASHBOARD  /  Contrôleur Windows x64 pour Resolume Arena
 
+Le bouton Tuto ou F1 ouvre le guide. Ctrl + F permet de chercher une touche ou un sujet dans le guide.
 Lance Dashboard.exe. Le contrôleur lit la composition et le deck actifs
 à travers le serveur web local d’Arena. Tu n’as aucun fichier de composition
 à charger dans Dashboard. Le logiciel peut démarrer avant Arena.
@@ -8,10 +9,177 @@ le port dans les préférences enregistrées, avec 8080 par défaut.
 Clique sur Auto pour saisir un port différent. 0 rétablit la détection.
 Le contrôleur utilise uniquement 127.0.0.1. Testé avec Arena 7.29.
 
-La composition apparaît en premier. Lors d’un changement de composition,
-la liste est reconstruite et le dashboard de composition reprend la priorité.
-Seuls les éléments exposés par Arena sont contrôlables. Une composition
-fermée ou un deck non actif ne peut pas être piloté depuis ce programme.
+SAUVEGARDE AUTOMATIQUE
+• Dashboard affiche le nom de la composition et du deck actifs. Il conserve
+  la disposition par composition et par deck, les previews par composition.
+  Une copie _autosave sans profil propre reprend le profil d’origine connu.
+• La disposition est enregistrée environ toutes les 3,5 secondes hors manipulation,
+  au changement de deck et à la fermeture dans %LOCALAPPDATA%\ArenaDashboard\Sessions.
+  La réouverture ne renvoie aucune valeur d’effet dans le live.
+• Pour sauvegarder les effets dans le fichier actif, ferme Dashboard avant Arena.
+  Cela enregistre toutes les modifications de la composition courante dans Arena.
+  Désactive cette option dans Presets → Enregistrer Arena à la fermeture.
+  Pour un fichier du même nom dans Documents\Resolume Arena\Compositions,
+  une copie avant-fermeture.avc est conservée dans le dossier de session.
+  Si tu changes de composition, enregistre d’abord tes effets dans Arena.
+
+FENÊTRES AU-DESSUS D’ARENA
+• Les deux fenêtres démarrent désépinglées et gardent leur taille et position.
+  Épingler ou Ctrl + T garde la fenêtre active au-dessus des autres.
+• Redimensionne par les quatre bords et les coins, y compris les 5 pixels du haut.
+  Glisse sur un espace libre de la barre ou sur le libellé Arena pour déplacer
+  la fenêtre. Sur le fond vide, maintiens le clic gauche un quart de seconde
+  avant de glisser. Un glissement immédiat garde la sélection par rectangle.
+  Les bords s’alignent sur les quarts et le milieu du moniteur. Approche
+  Dashboard ou Previews de l’autre fenêtre ou de l’éditeur Arena visible
+  pour les aligner bord à bord, en déplacement comme en redimensionnement.
+  Chaque fenêtre reste indépendante après le geste.
+  Maintiens Alt pour ignorer cet alignement. Taille minimale de 390 × 300.
+• Duo place les deux fenêtres côte à côte sur les trois quarts inférieurs.
+  Ctrl + Alt + F10 dégage la barre des tâches puis rétablit les positions.
+• Ajuster Arena place l’éditeur sans bordure dans la plus grande zone libre.
+  Quand Dashboard et Previews forment une rangée en bas, Ajuster Arena
+  aligne leur bord supérieur. Tire ensuite ce bord pour régler la hauteur
+  des deux panneaux et celle d’Arena à la fin du geste. Alt permet de
+  modifier un seul panneau. Après un déplacement libre, clique à nouveau
+  sur Ajuster Arena pour réorganiser la zone disponible.
+  Si Arena refuse le cadre masqué, Ajuster Arena garde la barre Windows
+  pour préserver la précision des clics.
+  Fenêtre → Rétablir la fenêtre Arena ou la fermeture normale de Dashboard
+  rétablit la fenêtre Arena. La taille minimale imposée par Arena reste applicable.
+• Fenêtre permet de réduire, fermer ou rétablir la barre Windows.
+  Ctrl + Maj + B bascule aussi la bordure.
+• Clique sur la languette turquoise ou appuie sur Ctrl + B pour replier
+  la liste de gauche. Ctrl + F la rouvre sur la recherche.
+CADRAGE DES PREVIEWS
+• Dans la matrice en édition, maintiens Alt et tire un bord ou un coin vers
+  l’intérieur pour rogner une preview. Tire vers l’extérieur pour récupérer
+  une partie de l’image. Alt + 0 ou Forme → Annuler le rognage restaure le cadre.
+  Ctrl + D crée une copie indépendante du cadrage avec la même source vidéo.
+• Pour zoomer dans une preview, maintiens le bouton latéral Retour de la souris
+  et tourne la molette. Relâche-le pour zoomer sur la matrice entière.
+• Dans une preview, Ctrl + molette zoome sous le curseur de 100 à 1 600 %.
+  Ctrl + glisser recadre l’image. Ctrl + 0 réinitialise son zoom.
+  La molette seule zoome sur la matrice autour du curseur. Maintiens la
+  molette et glisse pour déplacer la vue. F cadre tous les écrans et 0
+  restaure la vue initiale. Ces gestes préservent les formes.
+
+MATRICE DE PREVIEWS    /    Ctrl + Maj + M
+
+Le bouton Previews ouvre une fenêtre indépendante. Tu peux la déplacer
+sur un autre écran. Sa disposition se sauvegarde automatiquement dans
+%LOCALAPPDATA%\ArenaDashboard\Sessions, dans le fichier previews.json de la composition, à part des presets de contrôle.
+
+SOURCES DIRECTES
+• Clique sur + Écran ou sur Source. Un clic droit sur un écran ouvre aussi
+  le sélecteur. Choisis Composition, un layer ou un groupe par son nom.
+  Aucun rectangle à tracer. Le menu est construit avec la composition
+  active d’Arena, via son serveur web local.
+• À la sélection, Dashboard réutilise Dash Preview ou l’ajoute à la chaîne
+  vidéo de la source, puis configure son canal automatiquement. La première
+  liaison peut donc modifier la composition. Enregistre-la dans Arena
+  si tu souhaites conserver ces liaisons.
+• Layer sélectionné et Groupe sélectionné suivent la sélection d’Arena.
+  Ce suivi peut ajouter l’effet aux nouvelles sources sélectionnées.
+• Un layer sans clip actif peut ne transmettre aucune image. Actualiser
+  vérifie la liaison. Ajuster détecte le contenu sur l’image courante.
+  Il enlève les marges transparentes ou, sur une image opaque, les bandes noires.
+  Le contenu reste centré dans le cadre, sans déformation. Le zoom interne
+  revient à 100 %. Une image entièrement vide ou noire conserve son cadrage.
+• Dash Preview.dll s’installe dans Documents\Resolume Arena\Extra Effects.
+  Redémarre Arena après installation. Un effet par source suffit.
+  Le transfert vidéo se fait en mémoire locale, sans NDI ni Spout.
+  La preview FFGL transmet en 512 × 288 jusqu’à environ 60 images/s selon la cadence d’Arena,
+  avec restitution du ratio original. Maximum de 97 flux distincts.
+• Dans Dashboard, ouvre Previews puis Source pour choisir les noms réels.
+  Le paramètre Source de Dash Preview reste masqué au repos dans Arena.
+  Il peut apparaître brièvement pendant la synchronisation avec Dashboard.
+
+
+PLACEMENT
+• La matrice occupe tout le panneau. Grille répartit les écrans sur toute
+  la surface. Forme puis Remplir sans déformer recadre les bords vidéo.
+• Glisse un écran pour le déplacer. Les flèches permettent un réglage fin.
+  Tire les poignées pour le redimensionner. La fenêtre peut changer de
+  taille sans déplacer ni redimensionner les cadres.
+• Tire le point rond du haut pour une rotation libre. Maj + molette tourne
+  par pas de 5 degrés. Les miroirs horizontal et vertical sont indépendants.
+• Forme propose rectangle, ellipse, losange, trapèze, triangle et masque
+  libre à huit points orange. Le masque découpe l’image. Pour modifier
+  ses proportions, sélectionne Étirer au cadre.
+• Clic droit pour changer la source ou l’ordre de superposition.
+  Ctrl + D duplique et Suppr retire le cadre de la matrice.
+• Grille réorganise tous les écrans et remet les rotations à zéro.
+  Tab masque ou affiche les outils. F11 passe en plein écran. Échap revient
+  à l’édition.
+
+
+PANNEAUX PERSO ET PIPETTE  /  CTRL + P
+• Clique sur + Perso pour créer et sélectionner un panneau vide.
+  Clique dans le panneau vide ou sur Pipette pour ouvrir la sélection.
+  Si aucun panneau perso unique n’est sélectionné, ouvrir la pipette
+  crée un panneau. Chaque panneau accepte huit commandes.
+• Dans Arena, clique sur le nom d’un clip ou bouge un paramètre.
+  La pipette ajoute le premier changement détecté pendant le geste.
+  Un simple clic sans variation peut ne transmettre aucune information.
+  Les animations peuvent aussi être détectées. Actionner un bouton dans
+  Arena agit sur le live. Pour éviter cela, cherche le nom du paramètre
+  ou de l’effet dans la pipette et clique sur une ligne pour l’ajouter.
+• La destination est indiquée en bas. Clique sur le titre d’un autre
+  panneau perso pour changer de cible. Ajouter un clip ne le lance pas.
+  Pour supprimer un panneau vide, fais un clic droit sur son titre.
+  La recherche suspend le suivi. Recoche Suivre les gestes pour le reprendre.
+
+COULEURS ET PALETTES
+• En mode Color, clique sur la couleur et glisse sur la roue pour
+  transmettre immédiatement la couleur. Luminosité et opacité se règlent
+  sous la roue. Échap ferme la fenêtre en conservant la dernière valeur.
+  Choisis une palette puis clique sur une teinte pour l’utiliser.
+• Pour Colorize, ajoute le paramètre Color de l’effet. Si son Mode est
+  Palette, utilise Preset à côté du nuancier puis clique sur une ligne.
+  Dashboard envoie la palette seule et vérifie le retour d’Arena.
+  Si la palette n’est pas confirmée, vérifie le résultat dans Arena.
+  Le mode reste inchangé. Tu peux aussi ajouter Mode avec la pipette.
+• Les fichiers XML de Presets\Color Palettes d’Arena et d’Avenue sont
+  lus à l’ouverture. Importer XML mémorise une copie dans Dashboard.
+  Les presets de palette sont indépendants des presets de disposition.
+
+COMMANDES
+• Le nom de l’effet apparaît en vert au-dessus du paramètre quand la
+  place le permet. Agrandis le panneau pour afficher les détails.
+• Glisse un curseur horizontalement ou clique à la position voulue.
+  Maintiens Maj dès le début du geste pour un réglage fin. Pour les
+  champs numériques, utilise − et + ou glisse sur la valeur.
+• Dans un panneau perso, clic droit sur une commande > Renommer. Entrée valide,
+  Échap annule. Efface le texte pour retrouver le nom de Resolume. Le nom est
+  propre à ce panneau et ne change rien dans Arena.
+• Clic droit sur une commande pour la retirer. Pour la déplacer, utilise
+  Disposition > Réordonner les boutons. La croix ferme le panneau, qui reste
+  accessible dans la liste. Quitte MIDI Learn avant de modifier les commandes.
+• Les commandes sont mémorisées par composition et dans les presets. Le rappel
+  des valeurs ne lance ni clips ni impulsions et ne réécrit pas les champs
+  texte et fichiers. Les couleurs sont rappelées avec les valeurs. Les réglages numériques, les boutons et les
+  clips peuvent recevoir une affectation MIDI. Pour les déclenchements par
+  CC, passer au-dessus de la moitié de la course, puis redescendre pour réarmer.
+
+PROFILS MIDI PAR GROUPE
+• Sélectionne un ou plusieurs panneaux et utilise Ctrl + G pour nommer leur
+  groupe. Chaque groupe utilise les affectations de ses propres panneaux.
+  Tu peux réutiliser les mêmes potards dans plusieurs groupes.
+• Clique sur MIDI, puis sur le nom du groupe dans le bandeau d’un panneau.
+  Appuie sur un pad ou un bouton CC pour lui affecter la sélection du profil.
+  Répète pour chaque groupe. Un clic droit sur ce nom en mode MIDI délie le pad.
+  Le menu Groupes propose aussi Affecter un pad MIDI. Manuel permet de préciser
+  le numéro de note ou de CC et le canal. Réserve un bouton distinct par profil.
+• Clique sur Terminer ou appuie sur Échap. Sélectionne le profil avec le pad
+  ou en cliquant sur le nom du groupe. Le bouton à droite de G affiche le
+  profil actif en turquoise. Le changement de groupe seul ne modifie aucun effet.
+• Les panneaux hors groupe restent pilotables. Sur un même message MIDI,
+  le groupe actif a priorité. Pour piloter séparément les Links de même numéro
+  dans un groupe, utilise Groupes → nom du groupe → Suspendre le lien.
+• Les affectations suivent les panneaux quand tu les changes de groupe.
+  Les sélecteurs et le profil actif sont mémorisés avec la disposition du deck
+  et dans les nouveaux presets. Dissoudre un groupe libère son sélecteur.
 
 MIDI LEARN
 • Clique sur MIDI ou Ctrl + L. Choisis une entrée dans Entrée MIDI.
@@ -36,6 +204,8 @@ MIDI LEARN
   Les anciens presets sans section MIDI conservent les affectations en cours.
 
 ZOOM ET TAILLE
+• Le bouton latéral Retour de la souris (XButton1) remplace Ctrl avec la molette.
+  Maintiens aussi Maj pour redimensionner les panneaux.
 • Ctrl + molette zoome de 10 % à 300 % autour du pointeur.
   Les boutons − et + utilisent le centre de la vue. Clique sur le pourcentage
   ou utilise Ctrl + 0 pour revenir à 100 % à l’origine du plan de travail.
@@ -45,9 +215,10 @@ ZOOM ET TAILLE
 • Ctrl + Maj + molette sur un panneau modifie sa taille ou celle de la
   sélection. Le cadrage général ne change pas.
 • Tire un des quatre bords ou un coin pour redimensionner. Le bord opposé
-  reste fixe. Un double-clic sur le titre ouvre la saisie des dimensions.
-  Disposition > Taille de la sélection applique les mêmes dimensions à
-  plusieurs panneaux. Limites à 100 % : 220 × 100 à 4 096 × 4 096 pixels.
+  reste fixe.
+• Double-clique sur le titre pour renommer un panneau. Entrée valide,
+  Échap annule. Efface le texte pour retrouver le nom de Resolume.
+  Le titre est mémorisé par composition et dans les presets de Dashboard.
 • Alt suspend temporairement l’aimant pendant un geste.
 • Les presets enregistrent aussi le zoom et la position de la vue.
 
@@ -81,7 +252,7 @@ PANNEAUX
   les boutons déplace un bouton sans modifier son numéro de Link.
 
 GROUPES DE CONTRÔLE
-• Sélectionne plusieurs panneaux et appuie sur G ou clique sur le bouton G
+• Sélectionne un ou plusieurs panneaux et appuie sur G ou clique sur le bouton G
   pour les grouper immédiatement. Ctrl + G permet de choisir le nom.
   Les membres portent son nom dans leur bandeau. Un panneau peut faire
   partie d’un seul groupe de contrôle à la fois.
@@ -104,12 +275,9 @@ PRESETS
   Les éléments absents du deck sont ignorés. Reviens au deck d’origine
   pour rappeler le preset complet. Le rappel ne change pas de deck.
 • Presets > Ouvrir le dossier des presets permet de copier presets.json.
-  Dossier local : %LOCALAPPDATA%\ArenaDashboard
+  Dossier local %LOCALAPPDATA%\ArenaDashboard
   Ferme Dashboard avant de remplacer ce fichier sur un autre PC.
 
 L’exécutable inclut l’icône et fonctionne avec .NET Framework 4.8 sur
 Windows x64. Il est compilé localement et non signé.
-
-
-
 
