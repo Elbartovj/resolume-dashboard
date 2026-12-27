@@ -173,7 +173,9 @@ PROFILS MIDI PAR GROUPE
   le numéro de note ou de CC et le canal. Réserve un bouton distinct par profil.
 • Clique sur Terminer ou appuie sur Échap. Sélectionne le profil avec le pad
   ou en cliquant sur le nom du groupe. Le bouton à droite de G affiche le
-  profil actif en turquoise. Le changement de groupe seul ne modifie aucun effet.
+  profil actif en turquoise. Rappuie sur le même pad ou reclique sur le nom du
+  groupe pour le désélectionner. Sans groupe actif, seuls les panneaux hors
+  groupe répondent au MIDI. Le changement de groupe seul ne modifie aucun effet.
 • Les panneaux hors groupe restent pilotables. Sur un même message MIDI,
   le groupe actif a priorité. Pour piloter séparément les Links de même numéro
   dans un groupe, utilise Groupes → nom du groupe → Suspendre le lien.

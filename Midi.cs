@@ -73,7 +73,7 @@ partial class App {
  public void RefreshBanks(string preferred=null){
   var groups=Panels.Values.Select(p=>p.Group).Where(g=>!String.IsNullOrEmpty(g)).Distinct().ToList();
   foreach(var k in switches.Keys.Where(k=>!groups.Contains(k)).ToList())switches.Remove(k);
-  if(!groups.Contains(preferred))preferred=groups.Contains(ActiveBank)?ActiveBank:groups.FirstOrDefault();
+  if(!groups.Contains(preferred))preferred=ActiveBank==null||groups.Contains(ActiveBank)?ActiveBank:groups.FirstOrDefault();
   ActiveBank=preferred;
   armedKey=armedSlot=null;pressedKeys.Clear();BankDisplay();
  }
@@ -95,6 +95,19 @@ partial class App {
   if(name==null||!Panels.Values.Any(p=>p.Group==name))return;
   ActiveBank=name;armedKey=armedSlot=null;pressedKeys.Clear();
   BankDisplay();MidiStatus("Profil MIDI actif · "+name);
+ }
+ public void ToggleBank(string name){
+  if(name==null||ActiveBank!=name){ActivateBank(name);return;}
+  ActiveBank=null;armedKey=armedSlot=null;pressedKeys.Clear();
+  BankDisplay();MidiStatus("Aucun groupe MIDI actif · "+name+" désélectionné");
+ }
+ string lastSwitch;int lastSwitchTime;
+ // One press can send several values. Only a new press toggles the group.
+ void PressSwitch(string group,int value){
+  if(value==0){if(lastSwitch==group)lastSwitch=null;return;}
+  bool repeated=lastSwitch==group&&unchecked((uint)(Environment.TickCount-lastSwitchTime))<250;
+  lastSwitch=group;lastSwitchTime=Environment.TickCount;
+  if(!repeated)ToggleBank(group);
  }
  public void ArmBank(string name,bool remove=false){
   if(Scene==null||!Panels.Values.Any(p=>p.Group==name))return;
@@ -123,7 +136,9 @@ partial class App {
  }
  void RestoreBanks(Preset p){
   switches=p?.Switches?.ToDictionary(k=>k.Key,k=>k.Value.Copy())??new Dictionary<string,MidiAssignment>();
-  ActiveBank=null;RefreshBanks(p?.ActiveBank);
+  // Presets older than the switches have no selection to restore. Otherwise
+  // a missing group means that the user left every group deselected.
+  ActiveBank=null;RefreshBanks(p?.ActiveBank??(p?.Switches==null?Panels.Values.Select(x=>x.Group).FirstOrDefault(g=>!String.IsNullOrEmpty(g)):null));
  }
 
 
@@ -278,8 +293,7 @@ partial class App {
   if(!Online||Scene==null||Testing)return;
   foreach(var entry in switches){
    if(!entry.Value.Matches(kind,ch,n))continue;
-   if(v>0&&ActiveBank!=entry.Key)ActivateBank(entry.Key);
-   return;
+   PressSwitch(entry.Key,v);return;
   }
   var handled=new HashSet<long>();
   bool local=ActiveBank!=null&&mappings.Any(m=>m.Matches(kind,ch,n)&&GroupOf(m.Board)==ActiveBank&&Pins.Contains(m.Board)&&Scene.All.ContainsKey(m.Board));

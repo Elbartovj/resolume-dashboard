@@ -369,7 +369,7 @@ class Surface:Control{
    foreach(string group in banks){
     var map=app.SwitchFor(group);
     string label=(app.ListeningFor(group)?"ÉCOUTE   ":app.ActiveBank==group?"●   ":"     ")+group.Replace("&","&&")+(map==null?"":"     "+map.Label());
-    var item=m.Items.Add(label,null,(s,e)=>{if(app.Learning)app.ArmBank(group);else app.ActivateBank(group);});
+    var item=m.Items.Add(label,null,(s,e)=>{if(app.Learning)app.ArmBank(group);else app.ToggleBank(group);});
     item.ForeColor=app.ListeningFor(group)?Orange:app.ActiveBank==group?Mint:White;
    }
    m.Items.Add(new ToolStripSeparator());
@@ -377,7 +377,7 @@ class Surface:Control{
   m.Items.Add("Dissocier la sélection",null,(s,e)=>Bind(Selection,null)).Enabled=Selection.Any(k=>frames[k].Group!=null);
   foreach(var name in banks){
    var root=new ToolStripMenuItem((app.Muted.Contains(name)?"Pause   ·   ":"")+name.Replace("&","&&")+"   ("+Members(name).Length+")");
-   root.DropDownItems.Add("Activer le profil MIDI",null,(s,e)=>app.ActivateBank(name));
+   root.DropDownItems.Add(app.ActiveBank==name?"Désélectionner le profil MIDI":"Activer le profil MIDI",null,(s,e)=>app.ToggleBank(name));
    root.DropDownItems.Add("Affecter un pad MIDI…",null,(s,e)=>app.ArmBank(name));
    if(app.SwitchFor(name)!=null)root.DropDownItems.Add("Délier le pad MIDI",null,(s,e)=>app.ArmBank(name,true));
    root.DropDownItems.Add("Sélectionner les membres",null,(s,e)=>{Selection=new HashSet<string>(Members(name));app.RefreshBoards();});
@@ -503,7 +503,7 @@ class Surface:Control{
   var group=frames[key].Group;
   if(group!=null&&start.Y>=r.Top+4&&start.Y<r.Top+Bar&&right>67&&right<=67+Math.Min(133,r.Width/3)){
    if(app.Learning)app.ArmBank(group,e.Button==MouseButtons.Right);
-   else if(e.Button==MouseButtons.Left)app.ActivateBank(group);
+   else if(e.Button==MouseButtons.Left)app.ToggleBank(group);
    else Palette(e.Location);
    return;
   }
