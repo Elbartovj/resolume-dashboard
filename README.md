@@ -38,4 +38,8 @@ Use Windows x64 with .NET Framework 4.8 and Visual Studio with the .NET desktop 
 
 The Dash Preview plugin builds with CMake. Provide the Resolume FFGL SDK and GLEW in third_party\ffgl and third_party\glew, or pass -DTP=path.
 
+## License
+
+Free and open source software under the [GNU General Public License](LICENSE), version 3 or later (GPL-3.0-or-later). You can use, study, share and change it. Versions you distribute must stay under the same license, with their source code. There is no warranty. The Dash Preview plugin includes the Resolume FFGL SDK and GLEW: see [THIRD-PARTY.txt](THIRD-PARTY.txt).
+
 Independent project for Resolume Arena.
