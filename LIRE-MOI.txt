@@ -88,9 +88,18 @@ SOURCES DIRECTES
   revient à 100 %. Une image entièrement vide ou noire conserve son cadrage.
 • Dash Preview.dll s’installe dans Documents\Resolume Arena\Extra Effects.
   Redémarre Arena après installation. Un effet par source suffit.
-  Le transfert vidéo se fait en mémoire locale, sans NDI ni Spout.
-  La preview FFGL transmet en 512 × 288 jusqu’à environ 60 images/s selon la cadence d’Arena,
-  avec restitution du ratio original. Maximum de 97 flux distincts.
+  L’image reste sur la carte graphique : l’effet la copie dans une petite
+  texture partagée avec Dashboard. Si ce n’est pas possible, elle passe
+  par la mémoire, comme avant.
+  La preview fait 640 pixels de large, jusqu’à 30 images/s par source.
+  Au-delà de huit sources visibles, la cadence baisse jusqu’à 15 images/s
+  pour ménager Arena. Une preview hors de la vue ne transmet rien.
+  Le ratio original est restitué. Maximum de 97 flux distincts.
+• Screens de l’Advanced Output : dans Arena, règle la sortie du screen sur Spout.
+  Il apparaît alors dans Source, rubrique ADVANCED OUTPUT · SPOUT.
+  Un screen n’a qu’une sortie. S’il part déjà vers un projecteur ou en NDI,
+  duplique-le et règle la copie sur Spout. Chaque copie ajoute un rendu à Arena.
+  L’image est réduite par la carte graphique à la taille affichée.
 • Dans Dashboard, ouvre Previews puis Source pour choisir les noms réels.
   Le paramètre Source de Dash Preview reste masqué au repos dans Arena.
   Il peut apparaître brièvement pendant la synchronisation avec Dashboard.

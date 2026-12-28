@@ -12,7 +12,7 @@ Arrange composition, group, layer and clip dashboards on a freely zoomable canva
 2. Click a source or drag a selection from the list. Selecting a clip here opens its controls without triggering playback.
 3. Drag panel headers to move, resize from any edge, or double-click the title to rename a panel. Use Ctrl + wheel to zoom, and middle drag to pan.
 4. Click + Perso, then Pipette, to collect up to eight clips or parameters in a custom panel. Right-click a control to rename or remove it. Names stay in Dashboard and never change Arena.
-5. Open Previews to place live layer outputs in a matrix. This installs the bundled Dash Preview plugin in the Extra Effects folder of Arena.
+5. Open Previews to place live layer outputs in a matrix. This installs the bundled Dash Preview plugin in the Extra Effects folder of Arena. Pictures travel through textures shared on the graphics card, with local memory as a fallback. Advanced Output screens set to Spout also appear in the source list.
 6. Save layouts with Ctrl + S. Recall just the layout or explicitly restore values to the live composition.
 
 | Shortcut | Action |
@@ -34,7 +34,7 @@ Pilote la composition active sans importer de fichier. Déplace, redimensionne e
 
 ## Build and test
 
-Use Windows x64 with .NET Framework 4.8 and Visual Studio with the .NET desktop development tools. Run **build.cmd** to create Fluide\Dashboard.exe. For a local test without Arena, run **mock.cmd** followed by **node mock.cjs** with Node.js installed. **CheckRename.cmd** and **node checkRename.cjs** test the renaming of controls.
+Use Windows x64 with .NET Framework 4.8 and Visual Studio with the .NET desktop development tools. Run **build.cmd** to create Fluide\Dashboard.exe. For a local test without Arena, run **mock.cmd** followed by **node mock.cjs** with Node.js installed. **CheckRename.cmd** and **node checkRename.cjs** test the renaming of controls. **CheckSpout.cmd** tests Spout reception and needs one running sender.
 
 The Dash Preview plugin builds with CMake. Provide the Resolume FFGL SDK and GLEW in third_party\ffgl and third_party\glew, or pass -DTP=path.
 

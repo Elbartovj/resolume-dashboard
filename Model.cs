@@ -17,6 +17,188 @@ static class Json {
  public static long Id(this J j)=>Convert.ToInt64(j.Get("id"));
  public static IEnumerable<J> Items(this J j,string k)=>(j.Get(k) as object[]??new object[0]).OfType<J>();
 }
+// Arena sends the whole composition, tens of megabytes on a large project.
+// Same result as JavaScriptSerializer.DeserializeObject, read from UTF-8 bytes.
+sealed class FastJson {
+ readonly byte[] s;readonly int end;int i;
+ readonly string[] names=new string[4096];
+ FastJson(byte[] data,int length){s=data;end=length;}
+ public static object Parse(byte[] data,int length){
+  var p=new FastJson(data,length);
+  if(length>2&&data[0]==0xEF&&data[1]==0xBB&&data[2]==0xBF)p.i=3;
+  var v=p.Value(0);if(p.Next()!=0)throw p.Error();return v;
+ }
+ // Composition message without what Scene ignores: the second copy of every
+ // layer inside its group, and the content of the empty clips.
+ public static object Composition(byte[] data,int length){
+  var p=new FastJson(data,length){lean=true};
+  if(length>2&&data[0]==0xEF&&data[1]==0xBB&&data[2]==0xBF)p.i=3;
+  var v=p.Value(0);if(p.Next()!=0)throw p.Error();return v;
+ }
+ bool lean;
+ // Moves past one value without building it.
+ void Skip(){
+  byte c=Next();
+  if(c=='"'){SkipText();return;}
+  if(c!='{'&&c!='['){
+   int from=i;
+   while(i<end&&s[i]>32&&s[i]!=','&&s[i]!='}'&&s[i]!=']')i++;
+   if(i==from)throw Error();return;
+  }
+  int depth=0;
+  while(i<end){
+   c=s[i];
+   if(c=='"'){SkipText();continue;}
+   i++;
+   if(c=='{'||c=='[')depth++;
+   else if((c=='}'||c==']')&&--depth==0)return;
+  }
+  throw Error();
+ }
+ void SkipText(){
+  i++;
+  while(i<end){byte c=s[i++];if(c=='"')return;if(c==92)i++;}
+  throw Error();
+ }
+ // Reads only one property of an object, then moves past the object.
+ J Only(string wanted){
+  if(Next()!='{')throw Error();
+  var o=new J();i++;
+  if(Next()=='}'){i++;return o;}
+  while(true){
+   if(Next()!='"')throw Error();
+   string k=Text(true);
+   if(Next()!=':')throw Error();
+   i++;if(k==wanted)o[k]=Value(1);else Skip();
+   byte c=Next();i++;
+   if(c=='}')return o;if(c!=',')throw Error();
+  }
+ }
+ object[] Reduced(bool clips,int depth){
+  var a=new List<object>();i++;
+  if(Next()==']'){i++;return a.ToArray();}
+  while(true){
+   int from=i;
+   if(Next()!='{')a.Add(Value(depth+1));
+   else{
+    var o=Only(clips?"connected":"id");
+    if(clips&&o.Obj("connected").Str("value")!="Empty"){i=from;a.Add(Value(depth+1));}
+    else a.Add(o);
+   }
+   byte c=Next();i++;
+   if(c==']')return a.ToArray();if(c!=',')throw Error();
+  }
+ }
+ public static object Parse(string json){var b=Encoding.UTF8.GetBytes(json);return Parse(b,b.Length);}
+ Exception Error()=>new InvalidDataException("JSON, position "+i);
+ byte Next(){while(i<end&&s[i]<=32)i++;return i<end?s[i]:(byte)0;}
+ object Word(string w,object v){
+  if(i+w.Length>end)throw Error();
+  foreach(char c in w)if(s[i++]!=c)throw Error();
+  return v;
+ }
+ object Value(int depth){
+  if(depth>200)throw Error();
+  byte c=Next();
+  switch(c){
+   case (byte)'{':{
+    var o=new J();i++;
+    if(Next()=='}'){i++;return o;}
+    while(true){
+     if(Next()!='"')throw Error();
+     string k=Text(true);
+     if(Next()!=':')throw Error();
+     i++;
+     // Root 0, layers or layergroups array 1, one layer or group 2.
+     if(lean&&depth==2&&(k=="clips"||k=="layers")&&Next()=='[')o[k]=Reduced(k=="clips",depth+1);
+     else o[k]=Value(depth+1);
+     c=Next();i++;
+     if(c=='}')return o;if(c!=',')throw Error();
+    }
+   }
+   case (byte)'[':{
+    var a=new List<object>();i++;
+    if(Next()==']'){i++;return a.ToArray();}
+    while(true){
+     a.Add(Value(depth+1));c=Next();i++;
+     if(c==']')return a.ToArray();if(c!=',')throw Error();
+    }
+   }
+   case (byte)'"':return Text(false);
+   case (byte)'t':return Word("true",true);
+   case (byte)'f':return Word("false",false);
+   case (byte)'n':return Word("null",null);
+   default:return Number();
+  }
+ }
+ object Number(){
+  int from=i;bool whole=true,exponent=false;
+  while(i<end){
+   byte c=s[i];
+   if(c>='0'&&c<='9'||c=='-'||c=='+'){}
+   else if(c=='.')whole=false;
+   else if(c=='e'||c=='E'){whole=false;exponent=true;}
+   else break;
+   i++;
+  }
+  int n=i-from;if(n==0)throw Error();
+  if(whole&&n<=18){
+   int k=from;bool minus=s[k]=='-';if(minus)k++;
+   if(k==i)throw Error();
+   long v=0;for(;k<i;k++){int d=s[k]-'0';if(d<0||d>9)throw Error();v=v*10+d;}
+   if(minus)v=-v;
+   if(v>=int.MinValue&&v<=int.MaxValue)return (int)v;return v;
+  }
+  string t=Encoding.ASCII.GetString(s,from,n);
+  var culture=System.Globalization.CultureInfo.InvariantCulture;
+  if(!exponent){
+   long l;if(whole&&long.TryParse(t,System.Globalization.NumberStyles.Integer,culture,out l))return l;
+   decimal m;if(decimal.TryParse(t,System.Globalization.NumberStyles.Number,culture,out m))return m;
+  }
+  double r;if(double.TryParse(t,System.Globalization.NumberStyles.Float,culture,out r))return r;
+  throw Error();
+ }
+ string Text(bool name){
+  int from=++i;uint hash=17;
+  while(i<end&&s[i]!='"'&&s[i]!=92){hash=hash*31+s[i];i++;}
+  if(i>=end)throw Error();
+  if(s[i]=='"'){
+   int n=i-from;i++;if(n==0)return "";
+   if(!name)return Encoding.UTF8.GetString(s,from,n);
+   // Property names repeat thousands of times. Keep one copy of each.
+   string known=names[hash&4095];
+   if(known!=null&&known.Length==n){
+    int k=0;while(k<n&&known[k]==s[from+k])k++;
+    if(k==n)return known;
+   }
+   return names[hash&4095]=Encoding.UTF8.GetString(s,from,n);
+  }
+  var b=new StringBuilder(Encoding.UTF8.GetString(s,from,i-from));
+  while(true){
+   if(i>=end)throw Error();
+   byte c=s[i];
+   if(c=='"'){i++;return b.ToString();}
+   if(c==92){
+    if(++i>=end)throw Error();
+    c=s[i++];
+    switch(c){
+     case (byte)'n':b.Append('\n');break;case (byte)'t':b.Append('\t');break;case (byte)'r':b.Append('\r');break;
+     case (byte)'b':b.Append('\b');break;case (byte)'f':b.Append('\f');break;
+     case (byte)'"':case 92:case (byte)'/':b.Append((char)c);break;
+     case (byte)'u':{
+      if(i+4>end)throw Error();
+      ushort u;if(!ushort.TryParse(Encoding.ASCII.GetString(s,i,4),System.Globalization.NumberStyles.AllowHexSpecifier,null,out u))throw Error();
+      b.Append((char)u);i+=4;break;
+     }
+     default:throw Error();
+    }
+   }else{
+    int run=i;while(i<end&&s[i]!='"'&&s[i]!=92)i++;
+    b.Append(Encoding.UTF8.GetString(s,run,i-run));
+   }
+  }
+ }
+}
 partial class Dial {
  public long Id; public string Slot,Name; public double Value;
 }
@@ -161,8 +343,10 @@ class Link:IDisposable {
      socket=ws;ws.Options.Proxy=null;
      await ws.ConnectAsync(new Uri("ws://127.0.0.1:"+port+"/api/v1"),ct);
      var buffer=new byte[65536];
-     while(!ct.IsCancellationRequested){
-      using(var stream=new MemoryStream()){
+     // One buffer for every message: a composition takes tens of megabytes.
+     using(var stream=new MemoryStream())while(!ct.IsCancellationRequested){
+      {
+       stream.SetLength(0);
        WebSocketReceiveResult result;
        do{
         result=await ws.ReceiveAsync(new ArraySegment<byte>(buffer),ct);
@@ -170,9 +354,9 @@ class Link:IDisposable {
         stream.Write(buffer,0,result.Count);
         if(stream.Length>128*1024*1024)throw new InvalidDataException();
        }while(!result.EndOfMessage);
-       string json=Encoding.UTF8.GetString(stream.GetBuffer(),0,(int)stream.Length);
-       if(json.Length>50000&&json.Substring(0,100).Contains("\"value\":{\"audio\""))continue;
-       J msg=Json.Codec().DeserializeObject(json) as J;
+       int size=(int)stream.Length;
+       if(size>50000&&Encoding.UTF8.GetString(stream.GetBuffer(),0,100).Contains("\"value\":{\"audio\""))continue;
+       J msg=FastJson.Composition(stream.GetBuffer(),size) as J;
        if(msg.Id()!=0&&msg.Get("palette") is object[]){
         var chips=((object[])msg.Get("palette")).OfType<string>().Select(ColorWindow.Expand).Where(Dial.IsColor).ToArray();
         PaletteChanged?.Invoke(msg.Id(),chips);

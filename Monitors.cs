@@ -26,24 +26,23 @@ partial class App {
   wall.Show();tools.ReopenWall=true;wall.Activate();
  }
 }
-class LocalFrame:IDisposable {
+class LocalFrame:Feed {
  const int Length=512*288*4;
  MemoryMappedFile file;
  MemoryMappedViewAccessor view;
  [DllImport("kernel32.dll",EntryPoint="RtlMoveMemory")]
  static extern void CopyPixels(IntPtr dest,IntPtr src,UIntPtr length);
- public bool fresh;
  IntPtr pixels;
  int last;
- public Bitmap frame=new Bitmap(512,288,PixelFormat.Format32bppPArgb);
  Bitmap staging=new Bitmap(512,288,PixelFormat.Format32bppPArgb);
- public float aspect=16f/9;
  public LocalFrame(int id){
+  frame=new Bitmap(512,288,PixelFormat.Format32bppPArgb);
   file=MemoryMappedFile.CreateOrOpen(@"Local\DashViewV1_"+id,64+Length);
   view=file.CreateViewAccessor();pixels=IntPtr.Add(view.SafeMemoryMappedViewHandle.DangerousGetHandle(),64);
  }
- public bool Read(){
-  fresh=false;int now=Environment.TickCount;view.Write(4,now);
+ // The plugin reads the requested interval, in milliseconds, from the header.
+ public override bool Read(int period){
+  fresh=false;int now=Environment.TickCount;view.Write(20,period);view.Write(4,now);
   int seq=view.ReadInt32(0);
   if(seq==0||unchecked((uint)(now-view.ReadInt32(8)))>1400)return false;if((seq&1)!=0)return last!=0;
   if(seq!=last){
@@ -58,7 +57,7 @@ class LocalFrame:IDisposable {
   }
   return true;
  }
- public void Dispose(){view.Dispose();file.Dispose();frame.Dispose();staging.Dispose();}
+ public override void Dispose(){view.Dispose();file.Dispose();frame.Dispose();staging.Dispose();}
 }
 class Pane {
  public int source,shape;
@@ -150,7 +149,11 @@ class PreviewWall:PanelWindow {
  Pane selected;
  Timer tick=new Timer{Interval=10};
  int lastRedraw;Scene prevScene;
- Dictionary<int,LocalFrame> feeds=new Dictionary<int,LocalFrame>();
+ Dictionary<int,Feed> feeds=new Dictionary<int,Feed>();
+ // Spout senders use numbers after the 97 channels of Dash Preview.
+ const int SpoutSource=-10,SpoutBase=1000;
+ readonly List<string> senders=new List<string>();
+ int SenderId(string name){int i=senders.IndexOf(name);if(i<0){i=senders.Count;senders.Add(name);}return SpoutBase+i;}
  HashSet<int> live=new HashSet<int>();
  bool ending,clean,full,changed,readOnly,cropping;
  int saveAt;
@@ -286,7 +289,7 @@ class PreviewWall:PanelWindow {
   }catch{readOnly=true;}
  }
  Board Target(Pane p){
-  if(p==null||!app.Online||app.Scene==null)return null;
+  if(p==null||p.source==SpoutSource||!app.Online||app.Scene==null)return null;
   if(p.source==-3||p.source==-4)return app.Scene.List.FirstOrDefault(t=>t.Selected&&t.Kind==(p.source==-3?"Layer":"Groupe"));
   Board b;
   if(!string.IsNullOrEmpty(p.key))return app.Scene.All.TryGetValue(p.key,out b)?b:null;
@@ -295,6 +298,7 @@ class PreviewWall:PanelWindow {
   return b;
  }
  int Resolve(Pane p){
+  if(p!=null&&p.source==SpoutSource)return string.IsNullOrEmpty(p.key)?-1:SenderId(p.key);
   Board b=Target(p);int n;
   return b==null?-1:linked.TryGetValue(b.Key,out n)?n:b.PreviewChannel;
  }
@@ -304,12 +308,17 @@ class PreviewWall:PanelWindow {
   string title="Layer "+b.Row;return title==b.Name?title:title+"  ·  "+b.Name;
  }
  string Caption(Pane p){
+  if(p.source==SpoutSource)return "Screen  ·  "+(p.title??"Spout");
   Board b=Target(p);
   string prefix=p.source==-3?"Layer sélectionné":p.source==-4?"Groupe sélectionné":"";
   if(b==null)return prefix!=""?prefix:p.title??(p.source==0?"Composition":"Source indisponible");
   return (prefix!=""?prefix+"  /  ":"")+LabelFor(b);
  }
  string MessageFor(Pane p){
+  if(p.source==SpoutSource){
+   Feed f;if(feeds.TryGetValue(Resolve(p),out f)&&f.Problem!=null)return f.Problem;
+   return "Aucune image Spout\nDans l’Advanced Output, règle ce screen sur Spout";
+  }
   if(!app.Online)return "Arena hors ligne";
   Board b=Target(p);if(b==null)return "Source indisponible";
   string text;if(status.TryGetValue(b.Key,out text))return text;
@@ -374,37 +383,58 @@ class PreviewWall:PanelWindow {
    var b=Target(p);if(b!=null&&b.Key!=p.requested)Choose(p);
   }
   var ids=panes.Select(Resolve).Where(i=>i>=0).Distinct().ToList();
+  // Only the previews in view cost a transfer, within a shared budget.
+  var shown=new HashSet<int>(panes.Where(p=>ScreenBounds(p).IntersectsWith(canvas)).Select(Resolve));
+  int period=1000/Math.Max(15,Math.Min(30,240/Math.Max(1,shown.Count(i=>i>=0))));
+  var updated=new HashSet<int>();
   bool redraw=prevScene!=app.Scene||unchecked((uint)(Environment.TickCount-lastRedraw))>500;
   prevScene=app.Scene;
   foreach(int i in feeds.Keys.Except(ids).ToArray()){feeds[i].Dispose();feeds.Remove(i);live.Remove(i);redraw=true;}
   foreach(int i in ids)try{
-   if(!feeds.ContainsKey(i))feeds[i]=new LocalFrame(i);
-   if(feeds[i].Read()){if(live.Add(i)||feeds[i].fresh)redraw=true;}
+   if(!feeds.ContainsKey(i))feeds[i]=i>=SpoutBase?(Feed)new SpoutFrame(senders[i-SpoutBase]):new DashFrame(i);
+   if(!shown.Contains(i))continue;
+   feeds[i].Want=(int)panes.Where(p=>Resolve(p)==i).Max(p=>p.ImageSize(feeds[i].aspect).Width*p.zoom*scale);
+   if(feeds[i].Read(period)){if(live.Add(i))redraw=true;else if(feeds[i].fresh)updated.Add(i);}
    else if(live.Remove(i))redraw=true;
   }catch(IOException){}catch(UnauthorizedAccessException){}
-  if(!redraw&&!changed)return;
+  if(!redraw&&!changed){
+   foreach(var p in panes)if(updated.Contains(Resolve(p)))Invalidate(Rectangle.Intersect(canvas,ScreenBounds(p)));
+   return;
+  }
   lastRedraw=Environment.TickCount;
   footer.Text=fitMessage!=null&&unchecked((uint)(Environment.TickCount-fitTime))<2400?fitMessage:readOnly?"   Sauvegarde indisponible": "   Vue "+(state.viewZoom*100).ToString("0")+" %   •   F  Tout cadrer   •   0  Réinitialiser     |     "+(selected==null?"Aucun écran sélectionné":Caption(selected)+"   •   "+(selected.zoom*100).ToString("0")+" %   •   "+(int)selected.w+" × "+(int)selected.h+"   •   "+(int)selected.angle+"°")+"      |      Ctrl ou Retour souris + molette • Zoom     Alt + bord • Rogner     Ctrl + D • Dupliquer     Ctrl + glisser • Recadrer     Molette • Vue     Tab • Régie";
   Invalidate(canvas);
+ }
+ // Pane with its caption and handles, in window pixels.
+ Rectangle ScreenBounds(Pane p){
+  double a=p.angle*Math.PI/180,c=Math.Abs(Math.Cos(a)),s=Math.Abs(Math.Sin(a));
+  float w=p.w*scale+76,h=p.h*scale+76;
+  float bw=(float)(w*c+h*s),bh=(float)(w*s+h*c);
+  return Rectangle.Ceiling(new RectangleF(p.x*scale+ox-bw/2,p.y*scale+oy-bh/2,bw,bh));
  }
  protected override void OnPaint(PaintEventArgs e){
   if(ending)return;var g=e.Graphics;g.SetClip(canvas,CombineMode.Intersect);g.TranslateTransform(ox,oy);g.ScaleTransform(scale,scale);
   g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.Bilinear;
   if(!clean)using(var grid=new Pen(Color.FromArgb(33,35,36),1/scale)){
    float step=50;while(step*scale<16)step*=2;
+   g.SmoothingMode=SmoothingMode.None;
    float x=(float)Math.Floor(state.vx/step)*step,y=(float)Math.Floor(state.vy/step)*step;
    for(int i=0;i<spaceW/step+2;i++)g.DrawLine(grid,x+i*step,state.vy,x+i*step,state.vy+spaceH);
    for(int i=0;i<spaceH/step+2;i++)g.DrawLine(grid,state.vx,y+i*step,state.vx+spaceW,y+i*step);
+   g.SmoothingMode=SmoothingMode.AntiAlias;
   }
   foreach(var p in panes){
-   float radius=(p.w+p.h)*scale*.5f+44,cx=p.x*scale+ox,cy=p.y*scale+oy;
-   if(cx+radius<canvas.Left||cx-radius>canvas.Right||cy+radius<canvas.Top||cy-radius>canvas.Bottom)continue;
+   var area=ScreenBounds(p);
+   if(!area.IntersectsWith(canvas)||!area.IntersectsWith(e.ClipRectangle))continue;
    var before=g.Save();g.TranslateTransform(p.x,p.y);g.RotateTransform(p.angle);
    int n=Resolve(p);Bitmap b=null;RectangleF src=RectangleF.Empty;float aspect=1;
    if(live.Contains(n)){b=feeds[n].frame;src=new RectangleF(0,0,b.Width,b.Height);aspect=feeds[n].aspect;}
+   bool straight=p.shape==0&&p.angle%90==0;
+   if(straight)g.SmoothingMode=SmoothingMode.None;
    using(var mask=p.Mask()){
-    g.FillPath(Brushes.Black,mask);
-    var save=g.Save();g.SetClip(mask,CombineMode.Intersect);
+    if(straight)g.FillRectangle(Brushes.Black,-p.w/2,-p.h/2,p.w,p.h);else g.FillPath(Brushes.Black,mask);
+    var save=g.Save();
+    if(straight)g.SetClip(new RectangleF(-p.w/2,-p.h/2,p.w,p.h),CombineMode.Intersect);else g.SetClip(mask,CombineMode.Intersect);
     if(b!=null){
      g.ScaleTransform(p.mx?-1:1,p.my?-1:1);
      g.CompositingMode=CompositingMode.SourceCopy;
@@ -417,6 +447,7 @@ class PreviewWall:PanelWindow {
      g.DrawString(msg,Regular,Brushes.LightGray,new RectangleF(-p.w/2,-p.h/2,p.w,p.h),f);
     }
     g.Restore(save);
+    if(straight)g.SmoothingMode=SmoothingMode.AntiAlias;
     if(!clean){
      using(var pen=new Pen(p==selected?Mint:Tile,1.5f/scale))g.DrawPath(pen,mask);
      float textY=-p.h/2-26/scale;
@@ -429,12 +460,15 @@ class PreviewWall:PanelWindow {
    }
    g.Restore(before);
   }
-  if(!clean&&selected!=null){
+  if(!clean&&selected!=null&&ScreenBounds(selected).IntersectsWith(e.ClipRectangle)){
    var p=selected;g.TranslateTransform(p.x,p.y);g.RotateTransform(p.angle);
    bool cropMode=cropping||ModifierKeys.HasFlag(Keys.Alt);
    var color=cropMode?Orange:Mint;
    using(var pen=new Pen(color,1/scale))using(var brush=new SolidBrush(color)){
+    // A smoothed dotted line costs more than the picture itself.
+    if(p.angle%90==0)g.SmoothingMode=SmoothingMode.None;
     pen.DashStyle=DashStyle.Dot;g.DrawRectangle(pen,-p.w/2,-p.h/2,p.w,p.h);
+    g.SmoothingMode=SmoothingMode.AntiAlias;
     g.DrawLine(pen,0,-p.h/2,0,-p.h/2-30/scale);
     float r=5/scale;g.FillEllipse(brush,-r,-p.h/2-7*r,2*r,2*r);
     if(p.shape==5&&!cropMode){
@@ -458,15 +492,25 @@ class PreviewWall:PanelWindow {
   var t=m.Items.Add((active?"●    ":"      ")+name);t.ForeColor=active?Mint:White;t.Height=26;t.Click+=(s,e)=>a();
  }
  void Heading(ContextMenuStrip m,string name){var t=m.Items.Add("   "+name);t.Font=Bold;t.ForeColor=Dim;t.Height=27;t.Enabled=false;}
+ void AddPane(){
+  int i=panes.Count%7;selected=new Pane{x=state.vx+spaceW/2+(-60+i*28)/state.viewZoom,y=state.vy+spaceH/2+(-80+i*26)/state.viewZoom};panes.Add(selected);
+ }
  void Sources(bool add,Point at){
   var m=MenuBox();
   var list=app.Online&&app.Scene!=null?app.Scene.List:new List<Board>();
-  if(list.Count==0)Heading(m,"Arena hors ligne");
+  Action<string> screen=name=>Item(m,Spout.Label(name),()=>{
+   if(add||selected==null)AddPane();
+   selected.source=SpoutSource;selected.key=name;selected.title=Spout.Label(name);selected.requested=null;selected.follow=false;Change();
+  },!add&&selected!=null&&selected.source==SpoutSource&&selected.key==name);
+  Action screens=()=>{
+   Heading(m,"ADVANCED OUTPUT  ·  SPOUT");var found=Spout.Senders();
+   foreach(var name in found.OrderBy(n=>n.StartsWith("Arena - ")?0:1))screen(name);
+   if(found.Count==0)Heading(m,"Aucun : règle un screen sur Spout");
+  };
+  if(list.Count==0){Heading(m,"Arena hors ligne");screens();}
   else{
    Action<Board,int,string> option=(b,id,label)=>Item(m,label,()=>{
-    if(add||selected==null){
-     int i=panes.Count%7;selected=new Pane{x=state.vx+spaceW/2+(-60+i*28)/state.viewZoom,y=state.vy+spaceH/2+(-80+i*26)/state.viewZoom};panes.Add(selected);
-    }
+    if(add||selected==null)AddPane();
     selected.source=id;selected.key=b?.Key;selected.title=label;selected.requested=null;
     Change();Choose(selected);
    },!add&&selected!=null&&(b==null?selected.source==id:selected.source>=0&&Target(selected)==b));
@@ -475,6 +519,7 @@ class PreviewWall:PanelWindow {
    foreach(var b in list.Where(t=>t.Kind=="Layer").OrderByDescending(t=>t.Row))option(b,b.Row,LabelFor(b));
    Heading(m,"GROUPES");option(null,-4,"Groupe sélectionné");
    foreach(var b in list.Where(t=>t.Kind=="Groupe").OrderByDescending(t=>t.Row))option(b,64+b.Row,LabelFor(b));
+   screens();
   }
   if(!add&&selected!=null&&at.Y!=45){
    m.Items.Add(new ToolStripSeparator());
@@ -654,7 +699,7 @@ class PreviewWall:PanelWindow {
  }
  static async Task<J> ReadBoard(int port,string path){
   string json=await Api(port,path);
-  return await Task.Run(()=>Json.Codec().DeserializeObject(json) as J);
+  return await Task.Run(()=>FastJson.Parse(json) as J);
  }
  static IEnumerable<J> Taps(J data){
   return data.Obj("video").Items("effects").Where(e=>e.Str("name")=="Dash Preview");
@@ -689,7 +734,7 @@ class PreviewWall:PanelWindow {
   finally{router.Release();}
  }
  async void Choose(Pane p){
-  if(p==null)return;
+  if(p==null||p.source==SpoutSource)return;
   if(p.source<0)p.follow=autoFollow=true;
   var b=Target(p);if(b==null)return;
   p.requested=b.Key;
